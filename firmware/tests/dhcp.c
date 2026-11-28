@@ -9,12 +9,15 @@
  *   - an ACK with our xid renews (next request only after the new T1), one
  *     with a foreign xid is ignored; a NAK stops the renewal;
  *   - no answer until the lease ends: give up;
- *   - ARP for the T30's IP is still answered in standby;
+ *   - ARP for the T30's IP is still answered in standby, and ping (ICMP
+ *     echo) without waking it;
+ *   - a TCP wake is logged with port and source at the next hello;
  *   - requests go only through wifi_tx_async (never sent under the core lock).
  *
  * Build: cc -Wall -Wextra -I.. -o dhcp dhcp.c ../core/bridge_core.c ../core/fw_update.c
  */
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <stdint.h>
 #include "core/bridge_core.h"
@@ -22,7 +25,9 @@
 
 static uint32_t ms = 1000;
 static uint8_t last_tx[1600];
-static int last_len, n_dhcp_tx, n_arp_tx;
+static int last_len, n_dhcp_tx, n_arp_tx, n_icmp_tx, icmp_len;
+static uint8_t icmp_tx[700];
+static char logbuf[8192];
 
 static const uint8_t T30_MAC[6] = { 0x02, 0x00, 0x5e, 0x10, 0x20, 0x30 };
 static const uint8_t SRV_MAC[6] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
@@ -31,11 +36,29 @@ static const uint8_t MY_IP[4] = { 192, 168, 10, 50 };
 static const uint8_t CID[7] = { 1, 0x02, 0x00, 0x5e, 0x10, 0x20, 0x30 };
 static const char HOST[] = "test-camera";
 
-static void w(const uint8_t *b, int l) { (void)b; (void)l; }
+static uint8_t wake_rep[300];
+static int wake_rep_len;
+static void w(const uint8_t *b, int l)
+{
+	if (l >= BR_HDR_LEN && b[6] == T30_WAKES && l <= (int)sizeof(wake_rep)) {
+		memcpy(wake_rep, b, l);
+		wake_rep_len = l;
+	}
+}
 static int mcu(uint8_t c, uint8_t v) { (void)c; (void)v; return 0; }
 static void pw(int on) { (void)on; }
 static uint32_t mil(void) { return ms; }
-static void lg(const char *f, ...) { (void)f; }
+static void lg(const char *f, ...)
+{
+	size_t n = strlen(logbuf);
+	va_list ap;
+
+	if (n > sizeof(logbuf) - 300)
+		n = 0, logbuf[0] = 0;
+	va_start(ap, f);
+	vsnprintf(logbuf + n, sizeof(logbuf) - n, f, ap);
+	va_end(ap);
+}
 
 static void wtx(const uint8_t *f, int len)
 {
@@ -48,6 +71,12 @@ static void wtx(const uint8_t *f, int len)
 	}
 	if (len >= 42 && f[12] == 0x08 && f[13] == 0x06)
 		n_arp_tx++;
+	if (len >= 42 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 1 &&
+	    len <= (int)sizeof(icmp_tx)) {
+		memcpy(icmp_tx, f, len);
+		icmp_len = len;
+		n_icmp_tx++;
+	}
 }
 
 static int fails;
@@ -247,6 +276,46 @@ int main(void)
 	bridge_wifi_rx(f, 42);
 	expect("standby ARP reply for the leased IP", n_arp_tx == 1);
 
+	/* ping for the T30 answered while asleep, without waking it */
+	{
+		uint32_t w0 = S->wakes, cs;
+		int i;
+
+		memset(f, 0, 98);
+		memcpy(f, T30_MAC, 6);
+		memcpy(f + 6, SRV_MAC, 6);
+		f[12] = 0x08;
+		f[14] = 0x45; f[17] = 84; f[22] = 64; f[23] = 1;
+		memcpy(f + 26, SRV_IP, 4);
+		memcpy(f + 30, MY_IP, 4);
+		f[34] = 8;			/* echo request */
+		f[38] = 0x12; f[39] = 0x34; f[41] = 7;	/* id, seq */
+		for (i = 42; i < 98; i++)
+			f[i] = (uint8_t)i;
+		for (cs = 0, i = 34; i < 98; i += 2)
+			cs += f[i] << 8 | f[i + 1];
+		while (cs >> 16)
+			cs = (cs & 0xffff) + (cs >> 16);
+		cs = ~cs & 0xffff;
+		f[36] = cs >> 8; f[37] = cs & 0xff;
+		n_icmp_tx = 0;
+		bridge_wifi_rx(f, 98);
+		expect("standby ping: one echo reply", n_icmp_tx == 1 && icmp_len == 98);
+		expect("reply to the sender MAC from the T30 MAC",
+		       !memcmp(icmp_tx, SRV_MAC, 6) && !memcmp(icmp_tx + 6, T30_MAC, 6));
+		expect("IP swapped, header checksum valid",
+		       !memcmp(icmp_tx + 26, MY_IP, 4) && !memcmp(icmp_tx + 30, SRV_IP, 4) &&
+		       ip_csum_ok(icmp_tx + 14));
+		for (cs = 0, i = 34; i < 98; i += 2)
+			cs += icmp_tx[i] << 8 | icmp_tx[i + 1];
+		while (cs >> 16)
+			cs = (cs & 0xffff) + (cs >> 16);
+		expect("type 0, id/seq/payload kept, ICMP checksum valid",
+		       icmp_tx[34] == 0 && icmp_tx[38] == 0x12 && icmp_tx[41] == 7 &&
+		       !memcmp(icmp_tx + 42, f + 42, 56) && cs == 0xffff);
+		expect("ping does not wake the T30", S->wakes == w0 && S->icmp_replies == 1);
+	}
+
 	/* NAK stops it */
 	xid = tx_xid();
 	n = dhcp_frame(f, 2, 6, xid, 0);
@@ -254,6 +323,36 @@ int main(void)
 	n_dhcp_tx = 0;
 	advance(1000, 40 * 60 * 1000, 0);
 	expect("NAK: no further requests", S->dhcp_nak == 1 && n_dhcp_tx == 0);
+
+	/* SYN to port 80 wakes; the next hello logs the wake with port and source */
+	memset(f, 0, 54);
+	memcpy(f, T30_MAC, 6);
+	memcpy(f + 6, SRV_MAC, 6);
+	f[12] = 0x08;
+	f[14] = 0x45; f[17] = 40; f[22] = 64; f[23] = 6;
+	memcpy(f + 26, SRV_IP, 4);
+	memcpy(f + 30, MY_IP, 4);
+	f[36] = 0; f[37] = 80;
+	f[47] = 0x02;				/* SYN */
+	bridge_wifi_rx(f, 54);
+	advance(100, BR_WAKE_RAIL_MS + 200, 0);
+	logbuf[0] = 0;
+	t30_cmd(T30_HELLO, 0);
+	expect("hello logs the wake: reason 0x103, port 80, source IP",
+	       strstr(logbuf, "reason 0x103 port 80 from 192.168.10.1") != NULL);
+	wake_rep_len = 0;
+	t30_cmd(T30_WAKES, 0);
+	{
+		const uint8_t *q = wake_rep + BR_HDR_LEN;
+		unsigned n = wake_rep[10] | wake_rep[11] << 8;
+		uint32_t tot = q[0] | q[1] << 8 | q[2] << 16 | (uint32_t)q[3] << 24;
+
+		expect("0xd6: wake history answered, newest is the SYN wake on port 80",
+		       wake_rep_len == BR_HDR_LEN + 4 + 12 * (int)n && n >= 1 &&
+		       tot >= n && (q[8] | q[9] << 8) == 0x103 &&
+		       (q[10] | q[11] << 8) == 80 && !memcmp(q + 12, SRV_IP, 4));
+	}
+	sleep_t30();
 
 	/* new lease while running, then no answers at all: give up at the end */
 	bridge_wake(BR_WAKE_PIR);

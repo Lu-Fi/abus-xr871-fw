@@ -112,6 +112,9 @@ struct bridge_hal {
  *   0xd5 LED request   param bit0 = blue LED on (e.g. a video stream runs);
  *                      reply param = the accepted bits. Cleared when the
  *                      T30 says hello or powers off.
+ *   0xd6 wake history  reply param = entries n, payload u32 total wakes,
+ *                      then n x { u32 age ms, u16 reason, u16 port,
+ *                      u8 ip[4] }, newest first (port/ip 0 = not WLAN)
  *   0xd8..0xdc         application update, see fw_update.h
  * XR871 -> T30, only after the T30 enabled them with 0xd4 (the stock T30
  * application never does, so it never sees these frames):
@@ -124,6 +127,7 @@ struct bridge_hal {
 #define T30_GPIO 0xd3
 #define T30_FWD 0xd4
 #define T30_LED 0xd5
+#define T30_WAKES 0xd6
 #define BR_LED_BLUE 0x01
 #define XR_LOG 0xd4
 #define BR_FWD_LOG 0x01
@@ -211,6 +215,7 @@ struct bridge_stats {
 	int t30_marker_seen;
 	uint32_t spi_frames, spi_bad, spi_eth_up, spi_eth_down, wifi_drop;
 	uint32_t sleeps, wakes, last_wake;
+	uint32_t icmp_replies;	/* pings answered for the sleeping T30 */
 	int t30_on;
 	uint32_t t30_resets;
 	int usb;	/* MCU event 0x0c: 1 = USB power in, 0 = out, -1 = unknown */
@@ -258,6 +263,7 @@ void bridge_wake(uint32_t reason);	/* power the T30 up (no-op if on) */
  * = power-cycle, at most BR_BOOT_RETRIES times in a row (not subject to the
  * holdoff) */
 #define BR_WAKE_RAIL_MS 500
+#define BR_ICMP_MAX 600	/* largest standby ping reply (frame bytes) */
 #define BR_BOOT_MS 20000
 #define BR_BOOT_RETRIES 5
 #define BR_BOOT_OFF_MS { 3000, 10000, 30000, 60000, 120000 }	/* per retry */

@@ -1,0 +1,44 @@
+# Changelog
+
+Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
+Details and hardware results: `docs/merge-2026-11-20.md`.
+
+## ap31 (2026-11-28)
+- Wake history on request 0xd6 (16 entries: age, reason, TCP port, source
+  IP), shown by `xr871d -c wakes`. The hello log lists only the newest 4.
+
+## ap30 (2026-11-28)
+- Ping answers while the T30 sleeps (ICMP echo from the T30's MAC/IP).
+- Wake history ring, logged at the T30 hello.
+
+## ap29 (2026-11-26)
+- A short key press (MCU event 0x06) wakes the T30.
+
+## ap28 (2026-11-26)
+- All lines into the T30 are parked (input, pull-down) while it is off, so
+  it is no longer back-powered and boots on the next wake.
+- Boot retries with growing off times (3/10/30/60/120 s).
+
+## ap27 (2026-11-26)
+- Wake order: MCU {0x05,0x07} first, T30 power 500 ms later; boot check
+  (no hello within 20 s -> power-cycle).
+
+## ap26 (2026-11-23)
+- Standby DHCP renewals are sent from the lwIP thread.
+
+## ap25 (2026-11-23)
+- The XR871 renews the T30's DHCP lease while it sleeps.
+
+## ap24 (2026-11-22)
+- Red LED = charging, blue LED on T30 request 0xd5.
+
+## ap23 (2026-11-22)
+- Per-camera MAC from the eFuse chip ID.
+
+## ap22 (2026-11-21)
+- Charge restart, low-battery shutdown, T2E/T2F in status.
+
+## ap21 and earlier (2026-11-20/21)
+- Lossless T30 RX ring, CRC16 frames, credential check (ap21); WiFi receive
+  path never stalls (ap20); frame magic inside a payload is data (ap19);
+  service extensions 0xd0..0xdc (ap18).

@@ -120,7 +120,7 @@ Recovery is always possible with the clip and the original dump.
 ## Tests (host, no camera needed)
 
 ```bash
-cd firmware && python3 -I tests/run_tests.py     # 133 checks, incl. the update over a 115200 link model
+cd firmware && python3 -I tests/run_tests.py     # 137 checks, incl. the update over a 115200 link model
 ```
 
 `firmware/host` builds the portable core against a hardware model (MCU,
@@ -129,15 +129,13 @@ are only covered by the SDK build.
 
 ## Status
 
-- Running on camera 2 as build `ap22` (2026-11-21; ap17 before): WiFi STA, SPI bridge, standby with
-  wake-ups, battery, LED.
-- `ap18-features` (built, host-tested, not on hardware yet) adds the service
-  extensions: status 0xd0, MCU passthrough 0xd1/0xd2, GPIO test 0xd3, XR871 log
-  forwarding 0xd4, and the application update 0xd8..0xdc. See
-  `docs/service-extensions.md` and `docs/merge-2026-11-20.md`.
-- The current flash images have **OTA disabled in the bootloader header**: there
-  is no A/B fallback, so `fwupdate --commit` is refused. Enabling it needs
-  `tools/xr871-image.py set-ota` and one clip flash of sector 0.
-- Camera 1 is dropped (2026-11-21): hardware damage on the charger, unrelated to this
-  firmware.
+- Running on camera 3 as build `ap31` (2026-11-28), A/B OTA enabled
+  (`xr871d -c fwupdate`, the previous build stays as fallback): WiFi STA, SPI
+  bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
+  answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`).
+- Changes per build: `CHANGELOG.md`. Service extensions (0xd0..0xdc):
+  `docs/service-extensions.md`. Merge notes and hardware results:
+  `docs/merge-2026-11-20.md`.
+- Camera 1 (2026-11-21) and camera 2 (2026-11-24) are dropped: charger
+  hardware damage, unrelated to this firmware.
 - See `AGENTS.md` for the working rules and `docs/` for details.

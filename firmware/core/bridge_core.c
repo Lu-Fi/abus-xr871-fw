@@ -31,6 +31,13 @@ static int auto_reset = 1;
 static int rail_wait;		/* reset_until is a wake delay, not a reset */
 static uint32_t boot_hello;	/* S.t30_hello at the last power-on */
 static int boot_retries;	/* power-cycles for a missing hello */
+/* last wakes, logged at every T30 hello (the T30 syslog starts empty at
+ * each wake, 2026-11-28: a portal polling port 80 woke camera 3 ~9x/h) */
+#define BR_WAKE_HIST 16
+static struct { uint32_t ms; uint16_t reason, port; uint8_t ip[4]; } wh[BR_WAKE_HIST];
+static unsigned wh_count;
+static uint16_t wake_port;	/* set by standby_rx just before a WLAN wake */
+static uint8_t wake_ip[4];
 static uint32_t probe_until;
 static int probe_pin = -1;
 static uint8_t t30_mac[6];
@@ -39,6 +46,8 @@ static uint8_t t30_ip[4];	/* learnt from the T30's own IPv4 frames */
 static int t30_ip_known;
 
 static void wq_clear(void);
+static void wake_hist_log(uint32_t now);
+static void wake_hist_send(void);
 static void dhcp_poll(uint32_t now);
 static void dhcp_reset(void);
 static void gpio_release(void);
@@ -455,6 +464,7 @@ static void t30_handle(const uint8_t *b, int len)
 		S.led_req = 0;
 		H->log("t30: hello (+%lu ms after power-on)\n",
 		       (unsigned long)(now - S.t30_power_on_ms));
+		wake_hist_log(now);
 		put_le32(p, wake_src);
 		t30_send(XR_WAKE_SRC, 0, p, 4);
 		/* no RTC/NTP yet: time 0, the T30 ignores values before 2020 */
@@ -577,6 +587,9 @@ static void t30_handle(const uint8_t *b, int len)
 	case T30_LED:
 		S.led_req = param & BR_LED_BLUE;
 		t30_send(T30_LED, S.led_req, NULL, 0);
+		break;
+	case T30_WAKES:
+		wake_hist_send();
 		break;
 	case T30_FWD:
 		fwd = param & (BR_FWD_LOG | BR_FWD_MCU);
@@ -886,6 +899,16 @@ void bridge_wake(uint32_t reason)
 	}
 	wake_at = 0;
 	wake_src = reason;
+	{
+		unsigned i = wh_count++ % BR_WAKE_HIST;
+
+		wh[i].ms = H->millis();
+		wh[i].reason = (uint16_t)reason;
+		wh[i].port = wake_port;
+		memcpy(wh[i].ip, wake_ip, 4);
+		wake_port = 0;
+		memset(wake_ip, 0, 4);
+	}
 	fwd = 0;
 	S.wakes++;
 	S.last_wake = reason;
@@ -1303,6 +1326,85 @@ static void dhcp_poll(uint32_t now)
 	       dh.ip[0], dh.ip[1], dh.ip[2], dh.ip[3], (unsigned long)(age / 1000));
 }
 
+/* at hello: only the newest few (the full list: 0xd6, 'xr871d -c wakes') */
+#define BR_WAKE_HIST_LOG 4
+static void wake_hist_log(uint32_t now)
+{
+	unsigned n = wh_count < BR_WAKE_HIST_LOG ? wh_count : BR_WAKE_HIST_LOG, k;
+
+	for (k = 0; k < n; k++) {
+		unsigned i = (wh_count - 1 - k) % BR_WAKE_HIST;
+
+		if (wh[i].port)
+			H->log("t30: wake #%u -%lus reason 0x%03x port %u from %u.%u.%u.%u\n",
+			       wh_count - k, (unsigned long)((now - wh[i].ms) / 1000),
+			       wh[i].reason, wh[i].port, wh[i].ip[0], wh[i].ip[1],
+			       wh[i].ip[2], wh[i].ip[3]);
+		else
+			H->log("t30: wake #%u -%lus reason 0x%03x\n", wh_count - k,
+			       (unsigned long)((now - wh[i].ms) / 1000), wh[i].reason);
+	}
+}
+
+/* 0xd6 reply: the wake history, newest first (see bridge_core.h) */
+static void wake_hist_send(void)
+{
+	uint8_t p[4 + 12 * BR_WAKE_HIST], *q = p + 4;
+	unsigned n = wh_count < BR_WAKE_HIST ? wh_count : BR_WAKE_HIST, k;
+	uint32_t now = H->millis();
+
+	put_le32(p, wh_count);
+	for (k = 0; k < n; k++, q += 12) {
+		unsigned i = (wh_count - 1 - k) % BR_WAKE_HIST;
+
+		put_le32(q, now - wh[i].ms);
+		q[4] = wh[i].reason; q[5] = wh[i].reason >> 8;
+		q[6] = wh[i].port; q[7] = wh[i].port >> 8;
+		memcpy(q + 8, wh[i].ip, 4);
+	}
+	t30_send(T30_WAKES, n, p, (uint16_t)(q - p));
+}
+
+/* ICMP echo for the T30's IP while it sleeps: monitoring by ping must not
+ * wake it (each wake boots the T30). Reply from the T30's MAC and IP. */
+static void standby_icmp_reply(const uint8_t *req, int len)
+{
+	static uint8_t r[BR_ICMP_MAX];
+	unsigned ihl = (req[14] & 0x0f) * 4, tot = req[16] << 8 | req[17];
+	uint32_t s;
+	int i, il;
+
+	if (tot < ihl + 8 || 14 + (int)tot > len || 14 + (int)tot > (int)sizeof(r))
+		return;
+	memcpy(r, req, 14 + tot);
+	memcpy(r, req + 6, 6);		/* back to the sender's MAC */
+	memcpy(r + 6, t30_mac, 6);
+	memcpy(r + 26, req + 30, 4);	/* src = T30 */
+	memcpy(r + 30, req + 26, 4);
+	r[22] = 64;			/* TTL */
+	r[24] = r[25] = 0;
+	for (s = 0, i = 0; i < (int)ihl; i += 2)
+		s += r[14 + i] << 8 | r[14 + i + 1];
+	while (s >> 16)
+		s = (s & 0xffff) + (s >> 16);
+	s = ~s & 0xffff;
+	r[24] = s >> 8; r[25] = s & 0xff;
+	il = tot - ihl;
+	r[14 + ihl] = 0;		/* echo reply */
+	r[14 + ihl + 2] = r[14 + ihl + 3] = 0;
+	for (s = 0, i = 0; i < il; i += 2)
+		s += r[14 + ihl + i] << 8 | (i + 1 < il ? r[14 + ihl + i + 1] : 0);
+	while (s >> 16)
+		s = (s & 0xffff) + (s >> 16);
+	s = ~s & 0xffff;
+	r[14 + ihl + 2] = s >> 8; r[14 + ihl + 3] = s & 0xff;
+	S.icmp_replies++;
+	if (H->wifi_tx_async)
+		H->wifi_tx_async(r, 14 + tot);	/* never block under the core lock */
+	else if (H->wifi_tx)
+		H->wifi_tx(r, 14 + tot);
+}
+
 /*
  * Standby helpers (T30 off): answer ARP for the T30's IP so it stays
  * reachable, and wake the T30 on a TCP connection attempt to one of its
@@ -1348,16 +1450,24 @@ static void standby_rx(const uint8_t *eth, int len)
 		standby_arp_reply(eth);
 		return;
 	}
-	if (eth[12] != 0x08 || eth[13] != 0x00 || eth[23] != 6 ||
-	    memcmp(eth + 30, t30_ip, 4))
+	if (eth[12] != 0x08 || eth[13] != 0x00 || memcmp(eth + 30, t30_ip, 4))
 		return;
 	ihl = (eth[14] & 0x0f) * 4;
+	if (eth[23] == 1 && len >= (int)(14 + ihl + 8) && eth[14 + ihl] == 8 &&
+	    eth[14 + ihl + 1] == 0 && !(eth[20] & 0x3f) && !eth[21]) {
+		standby_icmp_reply(eth, len);	/* echo request, not fragmented */
+		return;
+	}
+	if (eth[23] != 6)
+		return;
 	if (len < (int)(14 + ihl + 14))
 		return;
 	port = eth[14 + ihl + 2] << 8 | eth[14 + ihl + 3];
 	/* SYN without ACK = a new connection */
 	if ((eth[14 + ihl + 13] & 0x12) == 0x02 && standby_wake_port(port)) {
 		H->log("wifi: connection to port %u, waking the T30\n", port);
+		wake_port = (uint16_t)port;
+		memcpy(wake_ip, eth + 26, 4);
 		bridge_wake(BR_WAKE_WLAN);
 	}
 }

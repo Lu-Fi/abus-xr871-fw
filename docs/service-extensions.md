@@ -38,6 +38,8 @@ T30 application, the stock XR871 firmware, or our 0xc0/0xc4/0xc5/0xf1).
 | 0xd3 GPIO test | T30->XR | - | u8 port (0=A,1=B), u8 pin, u8 mode (0 low, 1 high, 2 read, 3 blink, 4 release), u16 hold/blink ms (0 = 30 s), u16 half period ms (0 = 250) | param = level (read) / 0, 0xfffe refused, 0xffff failed |
 | 0xd4 forwarding | T30->XR | bit0 log lines, bit1 MCU events | - | param = mask now active |
 | 0xd4 log line | XR->T30 | sequence number | text, no newline, <= 200 bytes | - |
+| 0xd5 LED request | T30->XR | bit0 blue LED on | - | param = accepted bits |
+| 0xd6 wake history | T30->XR | 0 | - | param n; u32 total wakes, then n x {u32 age ms, u16 reason, u16 port, u8 ip[4]}, newest first, n <= 16 (port/ip 0 = not a WLAN wake) |
 | 0xd8 FWU begin | T30->XR | - | u32 "FWU1", u32 span offset (=0x8000), u32 span len, u32 crc32, u16 chunk, u8 flags (bit0 force-stage, bit1 resume), u8 0, u32 0 | status; info record |
 | 0xd9 FWU data | T30->XR | bit0 = 0xff fill | u32 offset, u32 crc32, data <= 232 / fill: u32 offset, u32 length | status; u32 next offset |
 | 0xda FWU verify | T30->XR | - | - | status; u32 crc, u8 sections, 3x0, u32 bad address |
@@ -70,6 +72,7 @@ xr871d -c 'gpio PA11 1 10'             # high for 10 s (max 65), then released b
 xr871d -c 'gpio PA11 blink 30' | 'gpio PA12 in' | 'gpio PA11 off'
 xr871d -c 'gpio scan'                  # PA6/10/11/13/14/15 (minus ready pin), 3 s blink each
 xr871d -c 'gpio scan 5 PA0 PA1 PA2'    # own list / time
+xr871d -c wakes                        # wake history (ap31+): time, reason, port, source IP
 xr871d -c 'fwupdate --info'            # probes the XR871 flash layout (read only)
 xr871d -c 'fwupdate /tmp/xr871-abus-m2.bin'          # stage + verify only
 xr871d -c 'fwupdate --commit'                        # switch boot config to it
