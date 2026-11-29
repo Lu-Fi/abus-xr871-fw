@@ -725,6 +725,11 @@ def test_dhcp(w):
     unit_test(w, "dhcp", "dhcp", "lease learnt, renewed at T1 in standby, NAK/expiry stop")
 
 
+def test_powerlog(w):
+    """power log flash ring and request 0xd7 (tests/powerlog.c)"""
+    unit_test(w, "powerlog", "powerlog", "records survive the power cut, ring wraps, no stray writes")
+
+
 def test_wake(w):
     """T30 wake sequence and boot check (tests/wake.c)"""
     unit_test(w, "wake", "wake", "rail before GPIO, no-hello power-cycle, retry limit")
@@ -739,6 +744,7 @@ def main():
     test_battery(w)
     test_dhcp(w)
     test_wake(w)
+    test_powerlog(w)
     test_stock(w)
     test_boot_usb(w)
     test_e2e(w)

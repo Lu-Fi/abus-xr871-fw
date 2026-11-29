@@ -115,6 +115,8 @@ struct bridge_hal {
  *   0xd6 wake history  reply param = entries n, payload u32 total wakes,
  *                      then n x { u32 age ms, u16 reason, u16 port,
  *                      u8 ip[4] }, newest first (port/ip 0 = not WLAN)
+ *   0xd7 power log     reply param = records n, payload n x 32-byte
+ *                      record (BR_PL_*), newest first, n <= 7
  *   0xd8..0xdc         application update, see fw_update.h
  * XR871 -> T30, only after the T30 enabled them with 0xd4 (the stock T30
  * application never does, so it never sees these frames):
@@ -128,6 +130,25 @@ struct bridge_hal {
 #define T30_FWD 0xd4
 #define T30_LED 0xd5
 #define T30_WAKES 0xd6
+#define T30_POWERLOG 0xd7
+/*
+ * Power log: 32-byte records in a ring over two flash sectors that survive
+ * the low-battery power cut (erased in every stock dump, outside the update
+ * windows and the device info at 0x1fe000). Record, little endian:
+ *   0 u32 magic BR_PL_MAGIC   4 u32 sequence   8 u8 type (BR_PL_T_*)
+ *   9 u8 battery % (0xff unknown)   10 u16 mV   12 u32 XR871 uptime s
+ *  16 u32 wakes   20 u32 sleeps   24 u8 USB (0/1, 0xff unknown)
+ *  25 u8 low readings in a row   26 u16 time to empty min (0xffff unknown)
+ *  28 u16 last wake reason   30 u16 checksum (BR_PL_SUM over bytes 0..29)
+ */
+#define BR_PL_BASE 0x1fc000u
+#define BR_PL_SLOTS 256		/* 2 x 4 KiB / 32 */
+#define BR_PL_REC 32
+#define BR_PL_MAGIC 0x31574c50u	/* "PLW1" */
+#define BR_PL_SNAP_SOC 5	/* on battery: one record per % at or below this */
+#define BR_PL_T_BOOT 1		/* cold boot */
+#define BR_PL_T_LOW 2		/* battery low snapshot */
+#define BR_PL_T_SHUTDOWN 3	/* our {0x24} low-battery shutdown, just before it */
 #define BR_LED_BLUE 0x01
 #define XR_LOG 0xd4
 #define BR_FWD_LOG 0x01
@@ -228,6 +249,7 @@ struct bridge_stats {
 	uint32_t chg_restarts;	/* {0x21} charge restarts sent */
 	uint8_t lowbat_n;	/* low readings in a row; 0xff = shutdown sent */
 	uint8_t led_req;	/* BR_LED_* requested by the running T30 */
+	uint32_t pl_writes;	/* power log records written since boot */
 };
 
 void bridge_init(const struct bridge_hal *hal, uint32_t wake_source);

@@ -3,6 +3,14 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap32 (2026-11-29)
+- Power log in XR871 flash (0x1fc000-0x1fdfff, 2-sector ring of 32-byte
+  records) that survives the low-battery power cut: cold boots, one record
+  per % at or below 5 % on battery, and our {0x24} shutdown just before it
+  is sent. Read with request 0xd7 / `xr871d -c powerlog`.
+- 0xd6/0xd7 are only answered with param 0, so an xr871d that echoes the
+  reply cannot start a frame ping-pong.
+
 ## ap31 (2026-11-28)
 - Wake history on request 0xd6 (16 entries: age, reason, TCP port, source
   IP), shown by `xr871d -c wakes`. The hello log lists only the newest 4.

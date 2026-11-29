@@ -48,6 +48,12 @@ static int t30_ip_known;
 static void wq_clear(void);
 static void wake_hist_log(uint32_t now);
 static void wake_hist_send(void);
+static void pl_init(void);
+static int pl_next = -1;	/* next free slot, -1 = no flash */
+static uint32_t pl_seq;
+static uint8_t pl_snap = 0xff;	/* lowest SOC already recorded on battery */
+static void pl_write(uint8_t type);
+static void pl_send(void);
 static void dhcp_poll(uint32_t now);
 static void dhcp_reset(void);
 static void gpio_release(void);
@@ -588,8 +594,15 @@ static void t30_handle(const uint8_t *b, int len)
 		S.led_req = param & BR_LED_BLUE;
 		t30_send(T30_LED, S.led_req, NULL, 0);
 		break;
+	/* requests carry param 0; an old xr871d echoes our reply with param 1:
+	 * never answer that (it would ping-pong) */
 	case T30_WAKES:
-		wake_hist_send();
+		if (!param)
+			wake_hist_send();
+		break;
+	case T30_POWERLOG:
+		if (!param)
+			pl_send();
 		break;
 	case T30_FWD:
 		fwd = param & (BR_FWD_LOG | BR_FWD_MCU);
@@ -820,9 +833,16 @@ void bridge_battery(int soc, int mv, int t2e, int t2f)
 	}
 	S.bat_soc = soc;
 	S.bat_mv = mv;
+	if (S.usb == 1)
+		pl_snap = 0xff;		/* re-armed by USB power */
+	else if (S.usb == 0 && soc <= BR_PL_SNAP_SOC && soc < pl_snap) {
+		pl_snap = (uint8_t)soc;
+		pl_write(BR_PL_T_LOW);
+	}
 	if (S.usb == 0 && soc < BR_LOWBAT_SOC && mv > 0 && mv < BR_LOWBAT_MAX_MV) {
 		if (S.lowbat_n != 0xff && ++S.lowbat_n >= BR_LOWBAT_READS) {
 			H->log("bat: %d%% %d mV without USB: low power shutdown {0x24}\n", soc, mv);
+			pl_write(BR_PL_T_SHUTDOWN);
 			mcu_send(MCU_LOW_POWER, 0);
 			S.lowbat_n = 0xff;
 		}
@@ -842,6 +862,9 @@ void bridge_init(const struct bridge_hal *hal, uint32_t wake_source)
 	fwu_init(hal);
 	H->log("abus-xr871 keepalive firmware, milestone 1 (%s%s%s)\n", CORE_VERSION,
 	       H->version ? ", " : "", H->version ? H->version : "");
+	pl_init();
+	if (wake_source == BR_WAKE_COLD)
+		pl_write(BR_PL_T_BOOT);
 
 	mcu_send(MCU_Q_STATE1, 0);
 	mcu_send(MCU_Q_STATE2, 0);
@@ -1363,6 +1386,133 @@ static void wake_hist_send(void)
 		memcpy(q + 8, wh[i].ip, 4);
 	}
 	t30_send(T30_WAKES, n, p, (uint16_t)(q - p));
+}
+
+/* ---- power log (flash ring, survives the power cut; bridge_core.h) ---- */
+
+
+static uint16_t pl_sum(const uint8_t *r)
+{
+	uint16_t s = 0x5a5a;
+	int i;
+
+	for (i = 0; i < 30; i++)
+		s = (uint16_t)((s << 1 | s >> 15) ^ r[i]);
+	return s;
+}
+
+static int pl_valid(const uint8_t *r)
+{
+	return (r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24) == BR_PL_MAGIC &&
+	       (r[30] | r[31] << 8) == pl_sum(r);
+}
+
+static int pl_erased(const uint8_t *r)
+{
+	int i;
+
+	for (i = 0; i < BR_PL_REC; i++)
+		if (r[i] != 0xff)
+			return 0;
+	return 1;
+}
+
+static void pl_init(void)
+{
+	uint8_t r[BR_PL_REC];
+	uint32_t best = 0;
+	int i, found = -1;
+
+	pl_next = -1;
+	pl_snap = 0xff;
+	if (!H->flash_read || !H->flash_write || !H->flash_erase4k)
+		return;
+	for (i = 0; i < BR_PL_SLOTS; i++) {
+		uint32_t q;
+
+		if (H->flash_read(BR_PL_BASE + i * BR_PL_REC, r, BR_PL_REC))
+			return;
+		if (!pl_valid(r))
+			continue;
+		q = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+		if (found < 0 || q > best)
+			best = q, found = i;
+	}
+	pl_seq = found < 0 ? 1 : best + 1;
+	pl_next = found < 0 ? 0 : (found + 1) % BR_PL_SLOTS;
+	if (found >= 0 && !H->flash_read(BR_PL_BASE + found * BR_PL_REC, r, BR_PL_REC))
+		H->log("power: last record #%lu type %u, %u%% %u mV, up %lu s, usb %u\n",
+		       (unsigned long)best, r[8], r[9], r[10] | r[11] << 8,
+		       (unsigned long)(r[12] | r[13] << 8 | r[14] << 16 | (uint32_t)r[15] << 24),
+		       r[24]);
+}
+
+static void pl_write(uint8_t type)
+{
+	uint8_t r[BR_PL_REC], cur[BR_PL_REC];
+	uint32_t up = H->millis() / 1000;
+	int tries;
+
+	if (pl_next < 0)
+		return;
+	/* next slot: erase a sector when entering it, skip damaged slots */
+	for (tries = 0; tries < BR_PL_SLOTS; tries++) {
+		uint32_t a = BR_PL_BASE + pl_next * BR_PL_REC;
+
+		if (H->flash_read(a, cur, BR_PL_REC))
+			return;
+		if (pl_erased(cur))
+			break;
+		if (!(a & 0xfff)) {
+			if (H->flash_erase4k(a))
+				return;
+			break;
+		}
+		pl_next = (pl_next + 1) % BR_PL_SLOTS;
+	}
+	memset(r, 0, sizeof(r));
+	put_le32(r, BR_PL_MAGIC);
+	put_le32(r + 4, pl_seq);
+	r[8] = type;
+	r[9] = S.bat_soc >= 0 && S.bat_soc <= 100 ? (uint8_t)S.bat_soc : 0xff;
+	r[10] = S.bat_mv > 0 ? S.bat_mv & 0xff : 0;
+	r[11] = S.bat_mv > 0 ? (S.bat_mv >> 8) & 0xff : 0;
+	put_le32(r + 12, up);
+	put_le32(r + 16, S.wakes);
+	put_le32(r + 20, S.sleeps);
+	r[24] = S.usb < 0 ? 0xff : (uint8_t)S.usb;
+	r[25] = S.lowbat_n;
+	r[26] = S.t2e >= 0 ? S.t2e & 0xff : 0xff;
+	r[27] = S.t2e >= 0 ? (S.t2e >> 8) & 0xff : 0xff;
+	r[28] = S.last_wake & 0xff;
+	r[29] = (S.last_wake >> 8) & 0xff;
+	r[30] = pl_sum(r) & 0xff;
+	r[31] = pl_sum(r) >> 8;
+	if (H->flash_write(BR_PL_BASE + pl_next * BR_PL_REC, r, BR_PL_REC))
+		return;
+	S.pl_writes++;
+	pl_seq++;
+	pl_next = (pl_next + 1) % BR_PL_SLOTS;
+}
+
+/* 0xd7 reply: the newest records (see bridge_core.h) */
+static void pl_send(void)
+{
+	uint8_t p[7 * BR_PL_REC];
+	int n = 0, k, i;
+
+	for (k = 1; pl_next >= 0 && k <= BR_PL_SLOTS && n < 7; k++) {
+		i = (pl_next - k + BR_PL_SLOTS) % BR_PL_SLOTS;
+		if (H->flash_read(BR_PL_BASE + i * BR_PL_REC, p + n * BR_PL_REC, BR_PL_REC))
+			break;
+		if (pl_valid(p + n * BR_PL_REC))
+			n++;
+		else if (!pl_erased(p + n * BR_PL_REC))
+			continue;
+		else if (k > 1)
+			break;		/* older part of the ring is empty */
+	}
+	t30_send(T30_POWERLOG, n, p, (uint16_t)(n * BR_PL_REC));
 }
 
 /* ICMP echo for the T30's IP while it sleeps: monitoring by ping must not

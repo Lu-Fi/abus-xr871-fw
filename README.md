@@ -120,7 +120,7 @@ Recovery is always possible with the clip and the original dump.
 ## Tests (host, no camera needed)
 
 ```bash
-cd firmware && python3 -I tests/run_tests.py     # 137 checks, incl. the update over a 115200 link model
+cd firmware && python3 -I tests/run_tests.py     # 139 checks, incl. the update over a 115200 link model
 ```
 
 `firmware/host` builds the portable core against a hardware model (MCU,
