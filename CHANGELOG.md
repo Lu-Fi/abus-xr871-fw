@@ -1,5 +1,8 @@
 # Changelog
 
+## unreleased
+- The cold boot power log record carries the wake reason (was 0x000 in ap32).
+
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 

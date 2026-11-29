@@ -862,6 +862,7 @@ void bridge_init(const struct bridge_hal *hal, uint32_t wake_source)
 	fwu_init(hal);
 	H->log("abus-xr871 keepalive firmware, milestone 1 (%s%s%s)\n", CORE_VERSION,
 	       H->version ? ", " : "", H->version ? H->version : "");
+	S.last_wake = wake_source;	/* also in the boot record */
 	pl_init();
 	if (wake_source == BR_WAKE_COLD)
 		pl_write(BR_PL_T_BOOT);

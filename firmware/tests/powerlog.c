@@ -132,7 +132,8 @@ int main(void)
 	S = bridge_stats();
 	expect("non-cold boot: no record", count_valid() == 0);
 	bridge_init(&h, BR_WAKE_COLD);
-	expect("cold boot: one boot record", count_valid() == 1 && flash[BR_PL_BASE + 8] == BR_PL_T_BOOT);
+	expect("cold boot: one boot record with wake reason cold", count_valid() == 1 &&
+	       flash[BR_PL_BASE + 8] == BR_PL_T_BOOT && flash[BR_PL_BASE + 28] == (BR_WAKE_COLD & 0xff));
 
 	/* on USB: no snapshots */
 	bridge_mcu_rx(MCU_EV_USB, 1);

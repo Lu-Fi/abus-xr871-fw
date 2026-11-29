@@ -129,10 +129,11 @@ are only covered by the SDK build.
 
 ## Status
 
-- Running on camera 3 as build `ap31` (2026-11-28), A/B OTA enabled
+- Running on camera 3 as build `ap32` (2026-11-29), A/B OTA enabled
   (`xr871d -c fwupdate`, the previous build stays as fallback): WiFi STA, SPI
   bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
-  answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`).
+  answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`),
+  power log in flash that survives the low-battery cut (`xr871d -c powerlog`).
 - Changes per build: `CHANGELOG.md`. Service extensions (0xd0..0xdc):
   `docs/service-extensions.md`. Merge notes and hardware results:
   `docs/merge-2026-11-20.md`.
