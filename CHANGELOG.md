@@ -3,7 +3,7 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
-## ap33 (2026-12-01, built, not on a camera yet)
+## ap33 (2026-12-01)
 - The boot record of the power log says why the XR871 booted: power on,
   reset (watchdog or reset pin, RAM kept), reset during boot, or our own
   reboot (console, firmware update), plus the CPU fault of the previous run
