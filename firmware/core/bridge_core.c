@@ -52,8 +52,11 @@ static void pl_init(void);
 static int pl_next = -1;	/* next free slot, -1 = no flash */
 static uint32_t pl_seq;
 static uint8_t pl_snap = 0xff;	/* lowest SOC already recorded on battery */
+static uint8_t rst_cause, rst_fault;	/* bridge_reset_info(), kept over bridge_init */
+static uint16_t rst_boots;
 static void pl_write(uint8_t type);
 static void pl_send(void);
+static void usb_set(uint8_t val);
 static void dhcp_poll(uint32_t now);
 static void dhcp_reset(void);
 static void gpio_release(void);
@@ -775,7 +778,7 @@ void bridge_mcu_rx(uint8_t cmd, uint8_t val)
 			 * USB), the same meaning as event 0x0c (stock
 			 * FUN_00013d6c) - known at boot, not only after the
 			 * first plug change */
-			S.usb = val ? 1 : 0;
+			usb_set(val);
 			S.mcu_usb = val;
 			S.mcu_state1 = val;
 			S.mcu_seen |= 1 | 4;
@@ -800,7 +803,7 @@ void bridge_mcu_rx(uint8_t cmd, uint8_t val)
 		H->log("mcu: event 0x%02x val 0x%02x\n", cmd, val);
 		mcu_send(MCU_HEARTBEAT, val);
 		if (cmd == MCU_EV_USB)
-			S.usb = val ? 1 : 0;
+			usb_set(val);
 		if (cmd == MCU_EV_PIR) {
 			/* tell a running T30 (night light); a sleeping one is woken
 			 * with wake source 0x101 and handles that itself */
@@ -817,7 +820,26 @@ void bridge_mcu_rx(uint8_t cmd, uint8_t val)
 	}
 }
 
+/* USB state from the MCU: a power log record on every change, including
+ * the first answer after boot (shows whether a cold boot came with USB) */
+static void usb_set(uint8_t val)
+{
+	int u = val ? 1 : 0;
+
+	if (S.usb == u)
+		return;
+	S.usb = u;
+	pl_write(BR_PL_T_USB);
+}
+
 /* ---- lifecycle -------------------------------------------------------- */
+
+void bridge_reset_info(uint8_t cause, uint8_t fault, uint16_t boots)
+{
+	rst_cause = cause;
+	rst_fault = fault;
+	rst_boots = boots;
+}
 
 void bridge_battery(int soc, int mv, int t2e, int t2f)
 {
@@ -1479,8 +1501,15 @@ static void pl_write(uint8_t type)
 	r[10] = S.bat_mv > 0 ? S.bat_mv & 0xff : 0;
 	r[11] = S.bat_mv > 0 ? (S.bat_mv >> 8) & 0xff : 0;
 	put_le32(r + 12, up);
-	put_le32(r + 16, S.wakes);
-	put_le32(r + 20, S.sleeps);
+	if (type == BR_PL_T_BOOT) {
+		r[16] = rst_cause;
+		r[17] = rst_fault;
+		r[18] = rst_boots & 0xff;
+		r[19] = rst_boots >> 8;
+	} else {
+		put_le32(r + 16, S.wakes);
+		put_le32(r + 20, S.sleeps);
+	}
 	r[24] = S.usb < 0 ? 0xff : (uint8_t)S.usb;
 	r[25] = S.lowbat_n;
 	r[26] = S.t2e >= 0 ? S.t2e & 0xff : 0xff;

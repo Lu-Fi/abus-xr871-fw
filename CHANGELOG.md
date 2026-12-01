@@ -1,10 +1,16 @@
 # Changelog
 
-## unreleased
-- The cold boot power log record carries the wake reason (was 0x000 in ap32).
-
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
+
+## ap33 (2026-12-01, built, not on a camera yet)
+- The boot record of the power log says why the XR871 booted: power on,
+  reset (watchdog or reset pin, RAM kept), reset during boot, or our own
+  reboot (console, firmware update), plus the CPU fault of the previous run
+  and the boot count since power on. Taken from the RAM crash record.
+- A power log record on every USB change, including the first USB answer
+  after boot, so a cold boot shows whether USB was in or just pulled.
+- The boot record carries the wake reason (was 0x000 in ap32).
 
 ## ap32 (2026-11-29)
 - Power log in XR871 flash (0x1fc000-0x1fdfff, 2-sector ring of 32-byte

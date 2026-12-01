@@ -134,6 +134,8 @@ are only covered by the SDK build.
   bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
   answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`),
   power log in flash that survives the low-battery cut (`xr871d -c powerlog`).
+  Build `ap33` (reset cause and USB changes in the power log) is built and
+  host-tested, not on a camera yet.
 - Changes per build: `CHANGELOG.md`. Service extensions (0xd0..0xdc):
   `docs/service-extensions.md`. Merge notes and hardware results:
   `docs/merge-2026-11-20.md`.

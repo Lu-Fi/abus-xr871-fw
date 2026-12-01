@@ -8,6 +8,9 @@
  *     back, newest first, through 0xd7;
  *   - the ring crosses into the second sector and back (erasing it), keeps
  *     the sequence, and never touches flash outside the two sectors;
+ *   - every USB change (and the first USB answer after boot) writes a
+ *     USB record, a repeated value does not;
+ *   - the boot record carries the reset cause from bridge_reset_info();
  *   - an echo of the reply (param 1) is not answered;
  *   - without flash hooks nothing is written and 0xd7 answers 0 records.
  *
@@ -135,11 +138,20 @@ int main(void)
 	expect("cold boot: one boot record with wake reason cold", count_valid() == 1 &&
 	       flash[BR_PL_BASE + 8] == BR_PL_T_BOOT && flash[BR_PL_BASE + 28] == (BR_WAKE_COLD & 0xff));
 
-	/* on USB: no snapshots */
+	expect("boot record without bridge_reset_info: cause unknown, wakes field 0",
+	       flash[BR_PL_BASE + 16] == BR_RST_UNKNOWN && le32(flash + BR_PL_BASE + 16) == 0);
+
+	/* first USB answer after boot, then a repeat: one USB record */
+	bridge_mcu_rx(MCU_Q_STATE1, 1);
 	bridge_mcu_rx(MCU_EV_USB, 1);
+	expect("USB known after boot: one USB record (type 4, usb 1), repeat ignored",
+	       count_valid() == 2 && flash[BR_PL_BASE + BR_PL_REC + 8] == BR_PL_T_USB &&
+	       flash[BR_PL_BASE + BR_PL_REC + 24] == 1);
+
+	/* on USB: no snapshots */
 	for (i = 10; i >= 1; i--)
 		bridge_battery(i, 3500, 60, -1);
-	expect("on USB: no low records", count_valid() == 1);
+	expect("on USB: no low records", count_valid() == 2);
 
 	/* on battery: one per % at or below BR_PL_SNAP_SOC, then the shutdown */
 	bridge_mcu_rx(MCU_EV_USB, 0);
@@ -150,7 +162,11 @@ int main(void)
 	bridge_battery(4, 3620, 90, -1);
 	bridge_battery(3, 3590, 60, -1);
 	bridge_battery(2, 3550, 40, -1);
-	expect("battery 8..2 %: records at 5, 4, 3, 2 (one each)", count_valid() == 5);
+	expect("USB out: USB record (usb 0) with the battery of the moment",
+	       flash[BR_PL_BASE + 2 * BR_PL_REC + 8] == BR_PL_T_USB &&
+	       flash[BR_PL_BASE + 2 * BR_PL_REC + 24] == 0 &&
+	       flash[BR_PL_BASE + 2 * BR_PL_REC + 9] == 1);
+	expect("battery 8..2 %: records at 5, 4, 3, 2 (one each)", count_valid() == 7);
 	bridge_battery(1, 3480, 20, -1);
 	bridge_battery(1, 3470, 20, -1);
 	bridge_battery(1, 3460, 20, -1);
@@ -162,10 +178,15 @@ int main(void)
 	       (rep[10] | rep[11] << 8) == 3460 && rep[24] == 0 && rep[25] == BR_LOWBAT_READS);
 	s1 = le32(rep + 4);
 
-	/* power cut: RAM gone, flash stays */
+	/* power cut: RAM gone, flash stays; the port reports a reset with a
+	 * fault in the previous run (as from the XR871 RAM crash record) */
 	ms = 500;
+	bridge_reset_info(BR_RST_RESET, 3, 7);
 	bridge_init(&h, BR_WAKE_COLD);
 	query();
+	expect("boot record: reset cause 2, fault 3, boot 7",
+	       rep_n >= 1 && rep[16] == BR_RST_RESET && rep[17] == 3 &&
+	       (rep[18] | rep[19] << 8) == 7 && le32(rep + 20) == 0);
 	expect("after the power cut: 0xd7 lists boot, shutdown, low 1 %... newest first",
 	       rep_n == 7 && rep[8] == BR_PL_T_BOOT && le32(rep + 4) == s1 + 1 &&
 	       rep[BR_PL_REC + 8] == BR_PL_T_SHUTDOWN && le32(rep + BR_PL_REC + 4) == s1 &&

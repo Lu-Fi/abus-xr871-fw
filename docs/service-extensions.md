@@ -74,7 +74,7 @@ xr871d -c 'gpio PA11 blink 30' | 'gpio PA12 in' | 'gpio PA11 off'
 xr871d -c 'gpio scan'                  # PA6/10/11/13/14/15 (minus ready pin), 3 s blink each
 xr871d -c 'gpio scan 5 PA0 PA1 PA2'    # own list / time
 xr871d -c wakes                        # wake history (ap31+): time, reason, port, source IP
-xr871d -c powerlog                     # power log in flash (ap32+): boots, low battery, shutdown
+xr871d -c powerlog                     # power log in flash (ap32+): boots (ap33: reset cause), USB changes (ap33), low battery, shutdown
 xr871d -c 'fwupdate --info'            # probes the XR871 flash layout (read only)
 xr871d -c 'fwupdate /tmp/xr871-abus-m2.bin'          # stage + verify only
 xr871d -c 'fwupdate --commit'                        # switch boot config to it

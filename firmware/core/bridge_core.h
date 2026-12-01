@@ -140,6 +140,9 @@ struct bridge_hal {
  *  16 u32 wakes   20 u32 sleeps   24 u8 USB (0/1, 0xff unknown)
  *  25 u8 low readings in a row   26 u16 time to empty min (0xffff unknown)
  *  28 u16 last wake reason   30 u16 checksum (BR_PL_SUM over bytes 0..29)
+ * In a boot record (type 1) wakes and sleeps are always 0, so bytes 16..23
+ * hold the reset cause instead: 16 u8 BR_RST_*, 17 u8 CPU fault exception
+ * of the previous run (0 none), 18 u16 boots since power-on, 20 u32 0.
  */
 #define BR_PL_BASE 0x1fc000u
 #define BR_PL_SLOTS 256		/* 2 x 4 KiB / 32 */
@@ -149,6 +152,14 @@ struct bridge_hal {
 #define BR_PL_T_BOOT 1		/* cold boot */
 #define BR_PL_T_LOW 2		/* battery low snapshot */
 #define BR_PL_T_SHUTDOWN 3	/* our {0x24} low-battery shutdown, just before it */
+#define BR_PL_T_USB 4		/* USB state changed (also the first answer after boot) */
+/* reset cause of the XR871 boot (boot record byte 16), from the RAM crash
+ * record that survives a reset but not a power cut */
+#define BR_RST_UNKNOWN 0	/* port did not tell (host tests, old builds) */
+#define BR_RST_POWER 1		/* no RAM record: power was off */
+#define BR_RST_RESET 2		/* RAM kept, previous run was up: watchdog or reset pin */
+#define BR_RST_BOOTFAIL 3	/* RAM kept, previous run died during boot */
+#define BR_RST_REBOOT 4		/* our own reboot (console, firmware update) */
 #define BR_LED_BLUE 0x01
 #define XR_LOG 0xd4
 #define BR_FWD_LOG 0x01
@@ -253,6 +264,8 @@ struct bridge_stats {
 };
 
 void bridge_init(const struct bridge_hal *hal, uint32_t wake_source);
+/* before bridge_init: why the XR871 booted (BR_RST_*), for the boot record */
+void bridge_reset_info(uint8_t cause, uint8_t fault, uint16_t boots);
 /* send one frame to the T30 (caller holds the core lock) */
 void bridge_t30_send(uint8_t cmd, uint16_t param, const void *payload, uint16_t len);
 void bridge_t30_rx(const uint8_t *buf, int len);

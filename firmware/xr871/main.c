@@ -372,6 +372,25 @@ static void cr_boot(void)
 	CR->sum = cr_sum(CR);
 }
 
+/* our own reboot: the next boot reports BR_RST_REBOOT, not a crash */
+void cr_mark_reboot(void)
+{
+	CR->state = 3;
+	CR->sum = cr_sum(CR);
+}
+
+/* reset cause for the power log (after cr_boot) */
+static uint8_t cr_cause(void)
+{
+	if (cr_last.magic != CR_MAGIC)
+		return BR_RST_POWER;
+	if (cr_last.state == 3)
+		return BR_RST_REBOOT;
+	if (cr_last.state == 1)
+		return BR_RST_BOOTFAIL;
+	return BR_RST_RESET;
+}
+
 static int cr_ptr_ok(const char *p)
 {
 	extern uint8_t __end__[];
@@ -855,6 +874,7 @@ static void svc_cmd(char *l)
 	} else if (!strcmp(a[0], "reboot")) {
 		printf("OK\n");
 		svc_flush();
+		cr_mark_reboot();
 		HAL_WDG_Reboot();
 	} else {
 		printf("ERR unknown (help)\n");
@@ -1315,6 +1335,10 @@ int main(void)
 #endif
 	/* wake source 4 = what the stock firmware reported in the sim tests */
 	OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+#ifdef BR_WIFI
+	bridge_reset_info(cr_cause(), (uint8_t)cr_last.fault_no,
+			  (uint16_t)(cr_last.magic == CR_MAGIC ? cr_last.boots : 0));
+#endif
 	bridge_init(&hal, BR_WAKE_COLD);
 	OS_MutexUnlock(&core_lock);
 	/* MCU and T30 threads first: if WiFi or the SPI slave hang on this

@@ -165,9 +165,14 @@ static int ext_ram_compare(uint32_t addr, const void *buf, uint32_t len)
 	return memcmp((const void *)addr, buf, len) ? 1 : 0;
 }
 
+void cr_mark_reboot(void);	/* main.c */
+
 static void ext_reboot(void)
 {
 	OS_MSleep(200);		/* let the reply leave the UART */
+#ifdef BR_WIFI
+	cr_mark_reboot();
+#endif
 	HAL_WDG_Reboot();
 }
 
