@@ -155,6 +155,30 @@ static void h_log(const char *fmt, ...)
 	OS_MutexUnlock(&log_lock);
 }
 
+/* debug channel output from the T30 (xr871d 0xde): straight to the console
+ * (not into the log queue, which is forwarded back to the T30) */
+static void h_dbg_out(const uint8_t *p, int len, uint16_t param)
+{
+	static int bol = 1;
+	int i;
+
+	OS_MutexLock(&log_lock, OS_WAIT_FOREVER);
+	if (param & BR_DBG_KMSG) {
+		printf("t30 kmsg> %.*s\n", len, (const char *)p);
+	} else if (param & BR_DBG_LAST) {
+		printf("%st30> [%.*s]\n", bol ? "" : "\n", len, (const char *)p);
+		bol = 1;
+	} else {
+		for (i = 0; i < len; i++) {
+			if (bol)
+				printf("t30> ");
+			putchar(p[i]);
+			bol = p[i] == '\n';
+		}
+	}
+	OS_MutexUnlock(&log_lock);
+}
+
 #ifdef BR_WIFI
 /* The MCU/T30 side now starts before platform_init (see main), so the T30
  * could hand over WiFi credentials before the WLAN stack exists. Keep the
@@ -663,6 +687,18 @@ static void svc_cmd(char *l)
 	int n = 0;
 	uint32_t x, y, i;
 
+	/* debug channel: the rest of the line goes to the T30 shell as is */
+	if (!strncmp(l, "t30 sh ", 7) && l[7]) {
+		if (!OS_MutexIsValid(&core_lock)) {
+			printf("ERR bridge not running\n");
+		} else {
+			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+			bridge_t30_dbg(BR_DBG_OP_EXEC, l + 7);
+			OS_MutexUnlock(&core_lock);
+			printf("OK sent\n");
+		}
+		return;
+	}
 	while (*l && n < 7) {
 		while (*l == ' ')
 			*l++ = 0;
@@ -679,7 +715,8 @@ static void svc_cmd(char *l)
 
 	if (!strcmp(a[0], "help")) {
 		printf("peek A [N] | poke A V | efuse | efusehw W | fcrc OFF LEN | "
-		       "fread OFF LEN | ferase OFF LEN | fwrite OFF HEX | spi | crash | nowdg | boot | reboot\n");
+		       "fread OFF LEN | ferase OFF LEN | fwrite OFF HEX | spi | crash | nowdg | boot | reboot\n"
+		       "t30 status|reset|auto 0/1 | t30 sh CMD | t30 kmsg 0|1|all | t30 bootlog 0|1|all | t30 abort\n");
 		printf("i2c scan P | i2c r P ADDR REG [N] | i2c w P ADDR REG VAL | "
 		       "gpio a|b PIN [0|1|in] | mcu CMD VAL | bat\n");
 		printf("OK\n");
@@ -745,6 +782,29 @@ static void svc_cmd(char *l)
 		} else if (!strcmp(a[1], "reset")) {
 			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
 			bridge_t30_reset("console");
+			OS_MutexUnlock(&core_lock);
+			printf("OK\n");
+		} else if (!strcmp(a[1], "kmsg") && n == 3) {
+			/* t30 kmsg 0|1|all: kernel log forwarding off, warnings, all from boot */
+			uint16_t op = !strcmp(a[2], "all") ? BR_DBG_OP_KMSG_ALL :
+				      y ? BR_DBG_OP_KMSG_WARN : BR_DBG_OP_KMSG_OFF;
+
+			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+			bridge_t30_dbg(op, NULL);
+			OS_MutexUnlock(&core_lock);
+			printf("OK\n");
+		} else if (!strcmp(a[1], "bootlog") && n == 3) {
+			/* t30 bootlog 0|1|all: send the kmsg request after every hello */
+			uint16_t op = !strcmp(a[2], "all") ? BR_DBG_OP_KMSG_ALL :
+				      y ? BR_DBG_OP_KMSG_WARN : 0;
+
+			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+			bridge_t30_dbg_boot(op);
+			OS_MutexUnlock(&core_lock);
+			printf("OK\n");
+		} else if (!strcmp(a[1], "abort")) {
+			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+			bridge_t30_dbg(BR_DBG_OP_ABORT, NULL);
 			OS_MutexUnlock(&core_lock);
 			printf("OK\n");
 		} else if (!strcmp(a[1], "auto") && n == 3) {
@@ -1332,6 +1392,7 @@ int main(void)
 	hal_ext_fill(&hal);
 #ifdef BR_WIFI
 	hal.wifi_tx_async = wifi_tx_async;
+	hal.dbg_out = h_dbg_out;
 #endif
 	/* wake source 4 = what the stock firmware reported in the sim tests */
 	OS_MutexLock(&core_lock, OS_WAIT_FOREVER);

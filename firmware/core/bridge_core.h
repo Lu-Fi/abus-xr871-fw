@@ -63,6 +63,9 @@ struct bridge_hal {
 	 * for long in power save, and the core lock must stay free for PIR,
 	 * ARP and wake-up. NULL = no standby DHCP renewal. */
 	void (*wifi_tx_async)(const uint8_t *frame, int len);
+	/* debug channel output from the T30 (0xde): text chunk, param flags
+	 * BR_DBG_*; NULL = printed through log() */
+	void (*dbg_out)(const uint8_t *p, int len, uint16_t param);
 };
 
 #define BR_GPIO_LOW	0
@@ -131,6 +134,16 @@ struct bridge_hal {
 #define T30_LED 0xd5
 #define T30_WAKES 0xd6
 #define T30_POWERLOG 0xd7
+/* debug channel over the UART link (xr871d 0.8+), see bridge_t30_dbg() */
+#define XR_DBG 0xdd		/* XR871->T30: param BR_DBG_OP_* (+ payload) */
+#define T30_DBG_OUT 0xde	/* T30->XR871: output chunk, param flags */
+#define BR_DBG_OP_EXEC 1	/* payload: shell command line */
+#define BR_DBG_OP_KMSG_OFF 2
+#define BR_DBG_OP_KMSG_WARN 3	/* new kernel messages, level <= warning */
+#define BR_DBG_OP_KMSG_ALL 4	/* whole kernel log from boot, then all */
+#define BR_DBG_OP_ABORT 5
+#define BR_DBG_KMSG 0x4000	/* T30_DBG_OUT param: kernel log line */
+#define BR_DBG_LAST 0x8000	/* T30_DBG_OUT param: last chunk ("exit N") */
 /*
  * Power log: 32-byte records in a ring over two flash sectors that survive
  * the low-battery power cut (erased in every stock dump, outside the update
@@ -268,6 +281,11 @@ void bridge_init(const struct bridge_hal *hal, uint32_t wake_source);
 void bridge_reset_info(uint8_t cause, uint8_t fault, uint16_t boots);
 /* send one frame to the T30 (caller holds the core lock) */
 void bridge_t30_send(uint8_t cmd, uint16_t param, const void *payload, uint16_t len);
+/* debug channel (service console): op BR_DBG_OP_*, arg = command line or NULL.
+ * bridge_t30_dbg_boot(op): send op right after every T30 hello (0 = off),
+ * e.g. BR_DBG_OP_KMSG_ALL to see each boot's kernel log. Core lock held. */
+void bridge_t30_dbg(uint16_t op, const char *arg);
+void bridge_t30_dbg_boot(uint16_t op);
 void bridge_t30_rx(const uint8_t *buf, int len);
 void bridge_mcu_rx(uint8_t cmd, uint8_t val);
 void bridge_poll(void);		/* call about every 100 ms */

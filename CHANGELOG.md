@@ -3,6 +3,19 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap35 (2026-12-04)
+- Debug channel over the UART link, independent of SPI/WiFi: the service
+  console sends `t30 sh CMD` (0xdd param 1) to the T30, whose xr871d runs it
+  with `/bin/sh -c` (30 s, 32 KiB) and returns the output as 0xde frames,
+  printed as `t30> `. `t30 kmsg 0|1|all` forwards the T30 kernel log
+  (`t30 kmsg> `), `t30 bootlog 0|1|all` re-sends that request after every
+  hello, `t30 abort` stops a running command. Opt-in on the T30: xr871d 0.9
+  refuses every request unless `/etc/xr871d.debug` exists.
+
+## ap34 (2026-12-03)
+- Text the T30 sends on the UART link outside a frame (TPL/SPL boot output)
+  is logged on the console as `t30 tx: ...`, one line at a time.
+
 ## ap33 (2026-12-01)
 - The boot record of the power log says why the XR871 booted: power on,
   reset (watchdog or reset pin, RAM kept), reset during boot, or our own

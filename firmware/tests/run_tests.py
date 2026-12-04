@@ -725,6 +725,16 @@ def test_dhcp(w):
     unit_test(w, "dhcp", "dhcp", "lease learnt, renewed at T1 in standby, NAK/expiry stop")
 
 
+def test_t30_text(w):
+    """plain text from the T30 on the link UART (tests/t30_text.c)"""
+    unit_test(w, "t30_text", "t30 text", "boot text logged as t30 tx lines, frames intact")
+
+
+def test_t30_dbg(w):
+    """debug channel frames (tests/t30_dbg.c)"""
+    unit_test(w, "t30_dbg", "t30 dbg", "debug requests and output frames")
+
+
 def test_powerlog(w):
     """power log flash ring and request 0xd7 (tests/powerlog.c)"""
     unit_test(w, "powerlog", "powerlog", "records survive the power cut, ring wraps, no stray writes")
@@ -745,6 +755,8 @@ def main():
     test_dhcp(w)
     test_wake(w)
     test_powerlog(w)
+    test_t30_text(w)
+    test_t30_dbg(w)
     test_stock(w)
     test_boot_usb(w)
     test_e2e(w)

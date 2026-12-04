@@ -83,6 +83,18 @@ static void t30_send(uint8_t cmd, uint16_t param, const void *payload, uint16_t 
 	H->t30_write(f, BR_HDR_LEN + len);
 }
 
+static uint16_t dbg_boot_op;
+
+void bridge_t30_dbg(uint16_t op, const char *arg)
+{
+	t30_send(XR_DBG, op, arg, arg ? (uint16_t)strlen(arg) : 0);
+}
+
+void bridge_t30_dbg_boot(uint16_t op)
+{
+	dbg_boot_op = op;
+}
+
 void bridge_t30_send(uint8_t cmd, uint16_t param, const void *payload, uint16_t len)
 {
 	t30_send(cmd, param, payload, len);
@@ -468,6 +480,8 @@ static void t30_handle(const uint8_t *b, int len)
 	switch (cmd) {
 	case T30_HELLO:
 		S.t30_hello++;
+		if (dbg_boot_op)
+			t30_send(XR_DBG, dbg_boot_op, NULL, 0);
 		boot_retries = 0;
 		fwd = 0;	/* a (re)started T30 application opts in again */
 		S.led_req = 0;
@@ -629,6 +643,12 @@ static void t30_handle(const uint8_t *b, int len)
 		}
 		break;
 	}
+	case T30_DBG_OUT:
+		if (H->dbg_out)
+			H->dbg_out(b + BR_HDR_LEN, plen, param);
+		else
+			H->log("t30> %.*s\n", plen, (const char *)b + BR_HDR_LEN);
+		break;
 	case T30_MARKER:
 		/* tell xr871d it talks to this firmware, not the stock one */
 		t30_send(T30_MARKER, 2, "abus-xr871", 10);
@@ -658,6 +678,39 @@ static uint16_t frame_crc(const uint8_t *f, int plen)
 			crc = crc & 0x8000 ? (uint16_t)(crc << 1) ^ 0x1021 : (uint16_t)(crc << 1);
 	}
 	return crc;
+}
+
+/*
+ * Plain text from the T30 outside of frames (a boot loader or kernel that
+ * prints on UART0, the link UART) goes to the log as "t30 tx: ..." lines, for
+ * the first BR_T30_TEXT_MS after the T30 is powered on. Frames are never
+ * affected; non-printable bytes are dropped.
+ */
+#define BR_T30_TEXT_MS	30000
+#define BR_T30_TEXT_MAX	120
+static char t30_txt[BR_T30_TEXT_MAX + 1];
+static int t30_txt_n;
+
+static void t30_text_flush(void)
+{
+	if (t30_txt_n) {
+		t30_txt[t30_txt_n] = 0;
+		H->log("t30 tx: %s\n", t30_txt);
+		t30_txt_n = 0;
+	}
+}
+
+static void t30_text_byte(uint8_t c)
+{
+	if (c == '\n' || c == '\r') {
+		t30_text_flush();
+		return;
+	}
+	if (c < 0x20 || c > 0x7e)
+		return;
+	t30_txt[t30_txt_n++] = (char)c;
+	if (t30_txt_n >= BR_T30_TEXT_MAX)
+		t30_text_flush();
 }
 
 void bridge_t30_rx(const uint8_t *in, int n)
@@ -690,13 +743,19 @@ void bridge_t30_rx(const uint8_t *in, int n)
 	for (;;) {
 		uint8_t c;
 
+		int fresh = 0;
+
 		if (rp < rn)
 			c = replay[rp++];
-		else if (i < n)
+		else if (i < n) {
 			c = in[i++];
-		else
+			fresh = 1;
+		} else
 			break;
 		acc = (acc >> 8) | ((uint32_t)c << 24);
+		if (fresh && rx_have < 0 && S.t30_on &&
+		    now - S.t30_power_on_ms < BR_T30_TEXT_MS)
+			t30_text_byte(c);
 		/* the magic restarts a frame, except inside the payload of a
 		 * CRC frame: binary payloads (firmware update data) may contain
 		 * aa 55 aa 55, and a damaged CRC frame is caught by the CRC.
@@ -704,6 +763,15 @@ void bridge_t30_rx(const uint8_t *in, int n)
 		if (acc == 0x55aa55aaU &&
 		    (rx_have < BR_HDR_LEN || buf[7] != BR_FLAG_CRC)) {
 			buf[0] = 0xaa; buf[1] = 0x55; buf[2] = 0xaa; buf[3] = 0x55;
+			/* the two 0x55 of the magic were taken as text 'U' */
+			if (rx_have < 0) {
+				int k;
+
+				for (k = 0; k < 2 && t30_txt_n &&
+				     t30_txt[t30_txt_n - 1] == 'U'; k++)
+					t30_txt_n--;
+				t30_text_flush();
+			}
 			rx_have = 4;
 			continue;
 		}
