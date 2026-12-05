@@ -100,6 +100,39 @@ void bridge_t30_send(uint8_t cmd, uint16_t param, const void *payload, uint16_t 
 	t30_send(cmd, param, payload, len);
 }
 
+static void put_le64(uint8_t *p, uint64_t v)
+{
+	int i;
+
+	for (i = 0; i < 8; i++)
+		p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint64_t get_le64(const uint8_t *p)
+{
+	uint64_t v = 0;
+	int i;
+
+	for (i = 7; i >= 0; i--)
+		v = (v << 8) | p[i];
+	return v;
+}
+
+/* 64-bit milliseconds: H->millis() wraps after 49.7 days, the XR871 runs
+ * for months; bridge_poll keeps this up to date */
+static uint64_t mono, wall_ms, wall_mono;
+static uint32_t mono_last;
+static int wall_ok;
+
+static uint64_t mono_ms(void)
+{
+	uint32_t now = H->millis();
+
+	mono += (uint32_t)(now - mono_last);
+	mono_last = now;
+	return mono;
+}
+
 static void put_le32(uint8_t *p, uint32_t v)
 {
 	p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24;
@@ -490,11 +523,25 @@ static void t30_handle(const uint8_t *b, int len)
 		wake_hist_log(now);
 		put_le32(p, wake_src);
 		t30_send(XR_WAKE_SRC, 0, p, 4);
-		/* no RTC/NTP yet: time 0, the T30 ignores values before 2020 */
+		/* the T30's last NTP time counted on, 0 = unknown (the T30
+		 * ignores values before 2020) */
 		memset(p, 0, 8);
+		if (wall_ok)
+			put_le64(p, wall_ms + (mono_ms() - wall_mono));
 		t30_send(XR_TIME, 0, p, 8);
 		put_le32(p, 0);
 		t30_send(XR_INFO, 0, p, 4);
+		break;
+	case T30_TIME:
+		if (plen >= 8 && len >= BR_HDR_LEN + 8) {
+			uint64_t v = get_le64(b + BR_HDR_LEN);
+
+			if (v >= 1577836800000ULL) {
+				wall_ms = v;
+				wall_mono = mono_ms();
+				wall_ok = 1;
+			}
+		}
 		break;
 	case T30_HEARTBEAT:
 		if (!S.t30_hb) {
@@ -1115,6 +1162,7 @@ void bridge_poll(void)
 {
 	uint32_t now = H->millis();
 
+	mono_ms();		/* keeps the 64-bit clock across the millis() wrap */
 	if (reset_until && (int32_t)(now - reset_until) >= 0) {
 		reset_until = 0;
 		S.t30_hb = 0;

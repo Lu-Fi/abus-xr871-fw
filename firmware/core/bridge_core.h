@@ -134,6 +134,14 @@ struct bridge_hal {
 #define T30_LED 0xd5
 #define T30_WAKES 0xd6
 #define T30_POWERLOG 0xd7
+/*
+ * Wall clock (ap36): after an NTP sync the T30 sends its time, u64 ms since
+ * 1970 (LE). The core counts on with its own clock (also while the T30 is
+ * off) and returns it in XR_TIME at the next hello, so the T30 has the time
+ * before its first picture. Not answered (no echo); values before 2020 are
+ * ignored.
+ */
+#define T30_TIME 0xdf
 /* debug channel over the UART link (xr871d 0.8+), see bridge_t30_dbg() */
 #define XR_DBG 0xdd		/* XR871->T30: param BR_DBG_OP_* (+ payload) */
 #define T30_DBG_OUT 0xde	/* T30->XR871: output chunk, param flags */

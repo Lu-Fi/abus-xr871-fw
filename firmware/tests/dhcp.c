@@ -38,8 +38,14 @@ static const char HOST[] = "test-camera";
 
 static uint8_t wake_rep[300];
 static int wake_rep_len;
+static uint8_t time_rep[32];
+static int time_rep_len;
 static void w(const uint8_t *b, int l)
 {
+	if (l >= BR_HDR_LEN && b[6] == XR_TIME && l <= (int)sizeof(time_rep)) {
+		memcpy(time_rep, b, l);
+		time_rep_len = l;
+	}
 	if (l >= BR_HDR_LEN && b[6] == T30_WAKES && l <= (int)sizeof(wake_rep)) {
 		memcpy(wake_rep, b, l);
 		wake_rep_len = l;
@@ -375,6 +381,34 @@ int main(void)
 	n_dhcp_tx = 0;
 	advance(1000, 40 * 60 * 1000, 1);
 	expect("T30 awake: still no DHCP from the core", n_dhcp_tx == 0);
+
+	/* wall clock: the hello carries the T30's NTP time, counted on */
+	{
+		uint8_t f[20] = { 0xaa, 0x55, 0xaa, 0x55, 8, 0, T30_TIME, 0x01, 0, 0, 0, 0 };
+		uint64_t set = 1765000000000ULL, got = 0;
+		int i;
+
+		for (i = 0; i < 8; i++)
+			f[12 + i] = (uint8_t)(set >> (8 * i));
+		bridge_t30_rx(f, sizeof(f));
+		advance(1000, 90 * 1000, 1);
+		time_rep_len = 0;
+		t30_cmd(T30_HELLO, 0);
+		for (i = 7; i >= 0 && time_rep_len >= BR_HDR_LEN + 8; i--)
+			got = (got << 8) | time_rep[BR_HDR_LEN + i];
+		expect("hello: XR_TIME = the T30's time + 90 s counted on",
+		       got >= set + 89000 && got <= set + 91000);
+		set = 1000;	/* before 2020: ignored */
+		for (i = 0; i < 8; i++)
+			f[12 + i] = (uint8_t)(set >> (8 * i));
+		bridge_t30_rx(f, sizeof(f));
+		time_rep_len = 0;
+		t30_cmd(T30_HELLO, 0);
+		got = 0;
+		for (i = 7; i >= 0 && time_rep_len >= BR_HDR_LEN + 8; i--)
+			got = (got << 8) | time_rep[BR_HDR_LEN + i];
+		expect("a time before 2020 is ignored", got >= 1765000089000ULL);
+	}
 
 	/* glue without an async sender: the core never sends under its lock */
 	h.wifi_tx_async = NULL;

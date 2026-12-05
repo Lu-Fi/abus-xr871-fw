@@ -3,6 +3,17 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap36 (2026-12-05)
+- Wall clock for the T30's first picture: after an NTP sync the T30
+  (xr871d) sends its time as 0xdf T30_TIME (u64 ms since 1970, LE; not
+  answered, values before 2020 ignored). The core counts on with a 64-bit
+  millisecond clock (H->millis() wraps after 49.7 days) and returns it in
+  XR_TIME at the next hello instead of 0, so the T30 has the right time
+  before its streamer renders the OSD. Unknown until the first T30_TIME
+  after an XR871 reboot. Test in tests/dhcp.c.
+- Camera 3: the fast boot clock is set 0.22 s after the kernel starts,
+  the first JPEG comes at 0.86 s.
+
 ## ap35 (2026-12-04)
 - Debug channel over the UART link, independent of SPI/WiFi: the service
   console sends `t30 sh CMD` (0xdd param 1) to the T30, whose xr871d runs it

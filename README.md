@@ -120,7 +120,7 @@ Recovery is always possible with the clip and the original dump.
 ## Tests (host, no camera needed)
 
 ```bash
-cd firmware && python3 -I tests/run_tests.py     # 139 checks, incl. the update over a 115200 link model
+cd firmware && python3 -I tests/run_tests.py     # 143 checks, incl. the update over a 115200 link model
 ```
 
 `firmware/host` builds the portable core against a hardware model (MCU,
@@ -129,7 +129,7 @@ are only covered by the SDK build.
 
 ## Status
 
-- Running on camera 3 as build `ap35` (2026-12-04), A/B OTA enabled
+- Running on camera 3 as build `ap36` (2026-12-05), A/B OTA enabled
   (`xr871d -c fwupdate`, the previous build stays as fallback): WiFi STA, SPI
   bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
   answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`),
