@@ -47,6 +47,27 @@ static int ps_standby;		/* T30 off: keep WLAN power save on */
  * by wifi_link_info() (the 10 s diagnostics), never under the core lock */
 static volatile int8_t link_dbm;
 
+/* tx watchdog: the SDK can keep a link "connected" that takes no frame
+ * (2026-12-06: AP side replaced, every linkoutput failed for 37 min, no
+ * disconnect event). No good frame for TX_STUCK_MS while connected ->
+ * rejoin, at most every TX_REJOIN_MS. */
+#define TX_STUCK_MS	30000
+#define TX_REJOIN_MS	60000
+static volatile uint32_t tx_fail_since;	/* ms of the first failure, 0 = ok */
+static uint32_t n_rejoin;
+
+static uint32_t now_ms(void)
+{
+	return OS_TicksToMSecs(OS_GetTicks());
+}
+
+static void tx_failed(void)
+{
+	n_tx_err++;
+	if (!tx_fail_since)
+		tx_fail_since = now_ms() | 1;
+}
+
 /* frames from the air: copy out and hand to the core, lwIP never sees them */
 static err_t bridge_input(struct pbuf *p, struct netif *nif)
 {
@@ -174,13 +195,38 @@ static int do_sta(void)
 	return 0;
 }
 
+static void tx_check(void)
+{
+	static uint32_t last;
+	struct sysinfo *si = sysinfo_get();
+	wlan_sta_states_t st = WLAN_STA_STATE_DISCONNECTED;
+	uint32_t now = now_ms(), since = tx_fail_since;
+
+	if (is_ap || op_req >= 0 || !since || now - since < TX_STUCK_MS ||
+	    (last && now - last < TX_REJOIN_MS))
+		return;
+	if (!si || !si->wlan_sta_param.ssid_len || wlan_sta_state(&st) != 0 ||
+	    st != WLAN_STA_STATE_CONNECTED)
+		return;	/* not connected: the SDK reconnects on its own */
+	last = now;
+	tx_fail_since = 0;
+	n_rejoin++;
+	printf("wifi: no frame sent for %lu s while connected, rejoin #%lu\n",
+	       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin);
+	join(si->wlan_sta_param.ssid, si->wlan_sta_param.ssid_len,
+	     si->wlan_sta_param.psk);
+}
+
 static void op_task(void *arg)
 {
 	(void)arg;
 	for (;;) {
 		int op, r;
 
-		OS_SemaphoreWait(&op_sem, OS_WAIT_FOREVER);
+		if (OS_SemaphoreWait(&op_sem, 5000) != OS_OK) {
+			tx_check();
+			continue;
+		}
 		op = op_req;
 		r = op == BR_WIFI_OP_AP ? do_ap() :
 		    op == BR_WIFI_OP_STA ? do_sta() :
@@ -218,14 +264,16 @@ void wifi_tx(const uint8_t *frame, int len)
 		return;
 	p = pbuf_alloc(PBUF_RAW, len, PBUF_RAM);
 	if (!p) {
-		n_tx_err++;
+		tx_failed();
 		return;
 	}
 	pbuf_take(p, frame, len);
-	if (nif->linkoutput(nif, p) == ERR_OK)
+	if (nif->linkoutput(nif, p) == ERR_OK) {
 		n_tx++;
-	else
-		n_tx_err++;
+		tx_fail_since = 0;
+	} else {
+		tx_failed();
+	}
 	pbuf_free(p);
 }
 
