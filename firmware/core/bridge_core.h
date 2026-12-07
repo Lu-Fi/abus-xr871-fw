@@ -324,12 +324,15 @@ void bridge_wake(uint32_t reason);	/* power the T30 up (no-op if on) */
  * = power-cycle, at most BR_BOOT_RETRIES times in a row (not subject to the
  * holdoff) */
 #define BR_WAKE_RAIL_MS 500
+#define BR_WAKE_RAIL_MAX_MS 2000
 #define BR_ICMP_MAX 600	/* largest standby ping reply (frame bytes) */
 #define BR_BOOT_MS 20000
 #define BR_BOOT_RETRIES 5
 #define BR_BOOT_OFF_MS { 3000, 10000, 30000, 60000, 120000 }	/* per retry */
 void bridge_t30_reset(const char *why);
 void bridge_t30_auto(int on);
+/* test: rail wait of the next wakes (RAM only, back to BR_WAKE_RAIL_MS at boot) */
+void bridge_wake_rail(uint32_t ms);
 
 /* SPI data path (frame format in spi_frame.h) */
 void bridge_spi_rx(const uint8_t *frame, int len);	/* frame the T30 clocked in */

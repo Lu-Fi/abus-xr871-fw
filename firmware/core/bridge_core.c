@@ -29,6 +29,7 @@ static uint32_t grace_until, wake_at, pending_wake;
 static uint32_t reset_until, last_reset_ms, stall_ref_ms, stall_frames;
 static int auto_reset = 1;
 static int rail_wait;		/* reset_until is a wake delay, not a reset */
+static uint32_t wake_rail_ms = BR_WAKE_RAIL_MS;	/* "t30 rail MS", not kept */
 static uint32_t boot_hello;	/* S.t30_hello at the last power-on */
 static int boot_retries;	/* power-cycles for a missing hello */
 /* last wakes, logged at every T30 hello (the T30 syslog starts empty at
@@ -1083,11 +1084,17 @@ void bridge_wake(uint32_t reason)
 	mcu_send(MCU_DSP_POWER, 0x07);
 	H->t30_power(0);
 	rail_wait = 1;
-	reset_until = H->millis() + BR_WAKE_RAIL_MS;
+	reset_until = H->millis() + wake_rail_ms;
 	if (!reset_until)
 		reset_until = 1;
 	H->log("t30: woken, reason 0x%03lx, power on in %u ms\n",
-	       (unsigned long)reason, (unsigned)BR_WAKE_RAIL_MS);
+	       (unsigned long)reason, (unsigned)wake_rail_ms);
+}
+
+void bridge_wake_rail(uint32_t ms)
+{
+	wake_rail_ms = ms > BR_WAKE_RAIL_MAX_MS ? BR_WAKE_RAIL_MAX_MS : ms;
+	H->log("t30: wake rail wait %lu ms\n", (unsigned long)wake_rail_ms);
 }
 
 void bridge_t30_auto(int on)
