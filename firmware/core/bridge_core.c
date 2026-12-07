@@ -917,9 +917,9 @@ void bridge_mcu_rx(uint8_t cmd, uint8_t val)
 		/* events: 0x0d PIR, 0x12/0x13 keys, 0x0c USB, 0x2d battery,
 		 * 0x08 tamper ... - acknowledged like the stock firmware */
 		H->log("mcu: event 0x%02x val 0x%02x\n", cmd, val);
-		mcu_send(MCU_HEARTBEAT, val);
-		if (cmd == MCU_EV_USB)
-			usb_set(val);
+		/* a wake first: every MCU write costs a 22 ms MCU wake-up, so
+		 * the DSP rail request of bridge_wake() goes out before the
+		 * acknowledge (PIR event -> T30 power-on 22 ms earlier) */
 		if (cmd == MCU_EV_PIR) {
 			/* tell a running T30 (night light); a sleeping one is woken
 			 * with wake source 0x101 and handles that itself */
@@ -932,6 +932,9 @@ void bridge_mcu_rx(uint8_t cmd, uint8_t val)
 			/* 0x06 = short press (stock DOOR_KEY wakes the T30;
 			 * 2026-11-26 camera 3: arrives without a reboot) */
 			bridge_wake(BR_WAKE_KEY);
+		mcu_send(MCU_HEARTBEAT, val);
+		if (cmd == MCU_EV_USB)
+			usb_set(val);
 		return;
 	}
 }
