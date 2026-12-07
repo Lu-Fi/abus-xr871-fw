@@ -3,6 +3,16 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap38 (2026-12-07)
+- Console command `txdrop S` (S <= 600, 0 stops): every frame to the air
+  fails for S seconds, a stale "connected" link on demand, to test the tx
+  watchdog without touching the access point.
+- Camera 3 (OTA from ap37, image 1, ap37 stays as fallback): `txdrop 45`
+  -> after 33 s `wifi: no frame sent for 33 s while connected, rejoin #1`,
+  deauth, scan, associated and WPA handshake done in 3 s; frames go out
+  again when the drop ends (tx_err 40, then 0 new). The ap37 rejoin path
+  is now shown on the hardware.
+
 ## ap37 (2026-12-06)
 - TX watchdog: the SDK can keep a station link "connected" while no frame
   goes out (seen 2026-12-06 after the access point was replaced: every
@@ -11,8 +21,8 @@ Details and hardware results: `docs/merge-2026-11-20.md`.
   once per 60 s, and logs `wifi: no frame sent for N s while connected,
   rejoin #N`. The op task wakes every 5 s for this check.
 - Camera 3: OTA from ap36 to ap37 (image 2, ap36 stays as fallback), joins,
-  sleep and wake OK, tx_err 0. The rejoin path itself has not run on the
-  hardware yet (needs a stale link).
+  sleep and wake OK, tx_err 0. Rejoin shown on the camera with ap38's
+  `txdrop`.
 
 ## ap36 (2026-12-05)
 - Wall clock for the T30's first picture: after an NTP sync the T30
