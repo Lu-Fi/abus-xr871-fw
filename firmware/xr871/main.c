@@ -718,7 +718,7 @@ static void svc_cmd(char *l)
 		       "fread OFF LEN | ferase OFF LEN | fwrite OFF HEX | spi | crash | nowdg | boot | reboot\n"
 		       "t30 status|reset|auto 0/1 | t30 sh CMD | t30 kmsg 0|1|all | t30 bootlog 0|1|all | t30 abort\n");
 		printf("i2c scan P | i2c r P ADDR REG [N] | i2c w P ADDR REG VAL | "
-		       "gpio a|b PIN [0|1|in] | mcu CMD VAL | bat\n");
+		       "gpio a|b PIN [0|1|in] | mcu CMD VAL | bat | txdrop S\n");
 		printf("OK\n");
 	} else if (!strcmp(a[0], "i2c") && n >= 3) {
 		uint32_t p = y;	/* a[2] = port */
@@ -928,6 +928,9 @@ static void svc_cmd(char *l)
 	} else if (!strcmp(a[0], "crash")) {
 		cr_report();
 		printf("OK\n");
+	} else if (!strcmp(a[0], "txdrop") && n == 2 && x <= 600) {
+		wifi_txdrop(x);	/* test of the tx watchdog: frames fail for S s */
+		printf("OK tx frames fail for %lu s\n", (unsigned long)x);
 	} else if (!strcmp(a[0], "nowdg")) {
 		wdg_skip = 1;
 		printf("OK watchdog stays off for this boot\n");

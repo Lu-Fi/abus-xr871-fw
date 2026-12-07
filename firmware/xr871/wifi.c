@@ -55,6 +55,7 @@ static volatile int8_t link_dbm;
 #define TX_REJOIN_MS	60000
 static volatile uint32_t tx_fail_since;	/* ms of the first failure, 0 = ok */
 static uint32_t n_rejoin;
+static volatile uint32_t tx_drop_until;	/* test: "txdrop S" in the console */
 
 static uint32_t now_ms(void)
 {
@@ -262,6 +263,10 @@ void wifi_tx(const uint8_t *frame, int len)
 
 	if (!nif || !nif->linkoutput || len <= 0)
 		return;
+	if (tx_drop_until && (int32_t)(tx_drop_until - now_ms()) > 0) {
+		tx_failed();	/* test: a "connected" link that sends nothing */
+		return;
+	}
 	p = pbuf_alloc(PBUF_RAW, len, PBUF_RAM);
 	if (!p) {
 		tx_failed();
@@ -449,6 +454,12 @@ int wifi_link_info(int *rssi, int *level, int *chan)
 uint32_t wifi_rx_busy(void)
 {
 	return n_rx_busy;
+}
+
+/* test hook: every frame to the air fails for the next sec seconds */
+void wifi_txdrop(uint32_t sec)
+{
+	tx_drop_until = sec ? (now_ms() + sec * 1000) | 1 : 0;
 }
 
 void wifi_stats(uint32_t *rx, uint32_t *tx, uint32_t *tx_err)
