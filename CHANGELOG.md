@@ -3,6 +3,15 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap41 (2026-12-07)
+- A PIR or key event wakes first (DSP rail request) and acknowledges the
+  MCU afterwards. Every MCU write starts with the stock 22 ms MCU wake-up
+  (2 ms pulse + 20 ms settle), so the old order put one write in front of
+  the rail request.
+- Camera 3, 3 real PIR wakes: MCU event -> wake 22 ms (was 44), wake ->
+  T30 power-on 100 ms, PIR -> T30 hello 944 ms (was 956-966 with ap40,
+  ~1340 with ap37).
+
 ## ap40 (2026-12-07)
 - Wake rail wait 100 ms (was 500; camera 3 booted with 0..500 ms in the
   ap39 sweep). The T30 power-on no longer waits for the next 50 ms poll
