@@ -320,10 +320,10 @@ void bridge_wake(uint32_t reason);	/* power the T30 up (no-op if on) */
 #define BR_STALL_MS 180000
 #define BR_RESET_HOLDOFF_MS 600000
 /* wake: MCU DSP rail request ({0x05,0x07}) this long before the T30 power
- * GPIO goes high; boot check: no T30 hello within BR_BOOT_MS of a power-on
+ * GPIO goes high (was 500; camera 3 booted with 0..500 ms on 2026-12-07); boot check: no T30 hello within BR_BOOT_MS of a power-on
  * = power-cycle, at most BR_BOOT_RETRIES times in a row (not subject to the
  * holdoff) */
-#define BR_WAKE_RAIL_MS 500
+#define BR_WAKE_RAIL_MS 100
 #define BR_WAKE_RAIL_MAX_MS 2000
 #define BR_ICMP_MAX 600	/* largest standby ping reply (frame bytes) */
 #define BR_BOOT_MS 20000
@@ -333,6 +333,9 @@ void bridge_t30_reset(const char *why);
 void bridge_t30_auto(int on);
 /* test: rail wait of the next wakes (RAM only, back to BR_WAKE_RAIL_MS at boot) */
 void bridge_wake_rail(uint32_t ms);
+/* how long the poll loop may sleep (<= max_ms): a pending power-on is not
+ * left to the next poll tick */
+uint32_t bridge_poll_wait(uint32_t max_ms);
 
 /* SPI data path (frame format in spi_frame.h) */
 void bridge_spi_rx(const uint8_t *frame, int len);	/* frame the T30 clocked in */

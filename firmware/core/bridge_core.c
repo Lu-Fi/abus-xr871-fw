@@ -1165,6 +1165,18 @@ static void t30_watch(uint32_t now)
 		bridge_t30_reset("T30 never talked");
 }
 
+uint32_t bridge_poll_wait(uint32_t max_ms)
+{
+	int32_t left;
+
+	if (!reset_until)
+		return max_ms;
+	left = (int32_t)(reset_until - H->millis());
+	if (left <= 0)
+		return 1;
+	return (uint32_t)left < max_ms ? (uint32_t)left : max_ms;
+}
+
 void bridge_poll(void)
 {
 	uint32_t now = H->millis();

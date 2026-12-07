@@ -261,7 +261,7 @@ static void t30_task(void *arg)
 
 	(void)arg;
 	for (;;) {
-		(void)OS_SemaphoreWait(&t30_sem, 50);
+		(void)OS_SemaphoreWait(&t30_sem, bridge_poll_wait(50));
 		OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
 		do {
 			for (n = 0; n < (int)sizeof(buf) && t30_r != t30_w; n++) {
