@@ -3,6 +3,17 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap40 (2026-12-07)
+- Wake rail wait 100 ms (was 500; camera 3 booted with 0..500 ms in the
+  ap39 sweep). The T30 power-on no longer waits for the next 50 ms poll
+  tick (`bridge_poll_wait()`); power-on now comes exactly 100 ms after
+  the wake.
+- Camera 3: 5 ssh wakes on USB, 3 ssh wakes on battery and 2 real PIR
+  wakes, all booted first time: MCU PIR event -> wake 44 ms, wake ->
+  T30 power-on 100 ms, PIR -> T30 hello 956-966 ms (was ~1340 ms). With
+  the T30's 1.5 s to the first JPEG that is ~1.5 s from PIR to the
+  picture instead of ~1.9 s.
+
 ## ap39 (2026-12-07)
 - Service console `t30 rail MS` (0..2000, RAM only, 500 again after a
   reboot) sets the wait between the MCU's DSP rail request and the T30
@@ -11,8 +22,7 @@ Details and hardware results: `docs/merge-2026-11-20.md`.
 - Camera 3 (USB power, wake by ssh after 45 s off, 5 wakes per value):
   500, 300, 200, 100, 50 and 0 ms all booted the T30 every time, hello
   812-822 ms after power-on regardless of the wait. Power-on comes up to
-  ~35 ms after the wait ends (50 ms core poll). Default stays 500 ms
-  until battery wakes and real PIR wakes are checked.
+  ~35 ms after the wait ends (50 ms core poll). New default in ap40.
 
 ## ap38 (2026-12-07)
 - Console command `txdrop S` (S <= 600, 0 stops): every frame to the air
