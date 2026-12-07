@@ -129,11 +129,12 @@ are only covered by the SDK build.
 
 ## Status
 
-- Running on camera 3 as build `ap36` (2026-12-05), A/B OTA enabled
+- Running on camera 3 as build `ap37` (2026-12-06), A/B OTA enabled
   (`xr871d -c fwupdate`, the previous build stays as fallback): WiFi STA, SPI
   bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
   answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`),
-  power log in flash that survives the low-battery cut (`xr871d -c powerlog`).
+  power log in flash that survives the low-battery cut (`xr871d -c powerlog`),
+  rejoin when a "connected" link sends nothing for 30 s.
   The power log also records the XR871 reset cause and every USB change.
   Boot text of the T30 on the link is logged (`t30 tx:`), and an opt-in debug
   channel runs T30 shell commands from the service console (`t30 sh`, see

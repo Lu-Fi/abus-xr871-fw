@@ -3,6 +3,17 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap37 (2026-12-06)
+- TX watchdog: the SDK can keep a station link "connected" while no frame
+  goes out (seen 2026-12-06 after the access point was replaced: every
+  linkoutput failed for 37 min, no disconnect event). If no frame was sent
+  for 30 s while connected, the XR871 rejoins the stored network, at most
+  once per 60 s, and logs `wifi: no frame sent for N s while connected,
+  rejoin #N`. The op task wakes every 5 s for this check.
+- Camera 3: OTA from ap36 to ap37 (image 2, ap36 stays as fallback), joins,
+  sleep and wake OK, tx_err 0. The rejoin path itself has not run on the
+  hardware yet (needs a stale link).
+
 ## ap36 (2026-12-05)
 - Wall clock for the T30's first picture: after an NTP sync the T30
   (xr871d) sends its time as 0xdf T30_TIME (u64 ms since 1970, LE; not
