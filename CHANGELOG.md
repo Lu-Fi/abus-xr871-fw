@@ -3,6 +3,18 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap42 (2026-12-08)
+- Service console `t30 recover wipe`: debug request 6 (recover). xr871d 0.10
+  resets the T30 overlay (`firstboot -e -f`) and reboots, without the
+  debug opt-in: the way back when the overlay is broken (2026-12-08 a
+  sysupgrade wrote into the data partition; the shell opt-in was in that
+  overlay, so only the clip helped). xr871d 0.10 also answers `t30 kmsg 1`
+  (warnings) without the opt-in; the shell and `t30 kmsg all` stay opt-in.
+- Camera 3 (xr871d 0.10 test build): `t30 recover wipe` answers at once,
+  the T30 reboots after about 30 s with an empty overlay and the setup
+  portal; WiFi, host key and SSH key restored over `t30 sh` in one step.
+- Host test: tests/t30_dbg.c checks the recover frame.
+
 ## ap41 (2026-12-07)
 - A PIR or key event wakes first (DSP rail request) and acknowledges the
   MCU afterwards. Every MCU write starts with the stock 22 ms MCU wake-up
