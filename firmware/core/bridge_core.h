@@ -150,6 +150,7 @@ struct bridge_hal {
 #define BR_DBG_OP_KMSG_WARN 3	/* new kernel messages, level <= warning */
 #define BR_DBG_OP_KMSG_ALL 4	/* whole kernel log from boot, then all */
 #define BR_DBG_OP_ABORT 5
+#define BR_DBG_OP_RECOVER 6	/* reset the T30 overlay and reboot (xr871d 0.10+) */
 #define BR_DBG_KMSG 0x4000	/* T30_DBG_OUT param: kernel log line */
 #define BR_DBG_LAST 0x8000	/* T30_DBG_OUT param: last chunk ("exit N") */
 /*
