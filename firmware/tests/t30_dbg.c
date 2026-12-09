@@ -89,9 +89,10 @@ int main(void)
 	expect("last chunk flagged", lastp & BR_DBG_LAST);
 
 	nsent = 0;
-	bridge_t30_dbg(BR_DBG_OP_RECOVER, NULL);
-	expect("recover request has no payload",
-	       sent_cmd(XR_DBG, BR_DBG_OP_RECOVER) && sent_len[0] == 12);
+	bridge_t30_dbg(BR_DBG_OP_RECOVER, "wipe");
+	expect("recover request carries the word wipe",
+	       sent_cmd(XR_DBG, BR_DBG_OP_RECOVER) && sent_len[0] == 16 &&
+	       !memcmp(sent[0] + 12, "wipe", 4));
 
 	bridge_t30_dbg_boot(0);
 	nsent = 0;

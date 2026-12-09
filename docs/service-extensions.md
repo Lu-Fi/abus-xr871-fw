@@ -46,7 +46,7 @@ T30 application, the stock XR871 firmware, or our 0xc0/0xc4/0xc5/0xf1).
 | 0xda FWU verify | T30->XR | - | - | status; u32 crc, u8 sections, 3x0, u32 bad address |
 | 0xdb FWU commit | T30->XR | 0xc0ff | u32 span crc32 | status; info record |
 | 0xdc FWU info | T30->XR | 0 info, 1 abort (after commit: revert), 2 reboot (only after commit) | - | status; info record |
-| 0xdd debug request | XR->T30 | 1 run shell command, 2 kernel log off, 3 kernel log warnings, 4 whole kernel log, 5 abort, 6 recover (xr871d 0.10+) | command text (param 1) | 0xde frames |
+| 0xdd debug request | XR->T30 | 1 run shell command, 2 kernel log off, 3 kernel log warnings, 4 whole kernel log, 5 abort, 6 recover (xr871d 0.10+) | command text (param 1), "wipe" (param 6) | 0xde frames |
 | 0xde debug output | T30->XR | bits 0-13 sequence, 0x4000 kernel log line, 0x8000 last chunk ("exit N") | text <= 200 bytes | - |
 
 Debug channel (ap35, xr871d 0.9): opt-in on the T30. xr871d refuses the
@@ -55,7 +55,7 @@ shell (1) and the whole kernel log (4) (answer "exit disabled") unless
 `BR2_PACKAGE_XR871_BRIDGE_DEBUG_SHELL` (xr871d 0.10; survives a lost
 overlay), because the shell is a root shell for anyone with access to the
 XR871 debug pads. Kernel log warnings (3), off (2), abort (5) and recover (6)
-always work (xr871d 0.10). Recover (ap42) runs `firstboot -e -f` on the
+always work (xr871d 0.10). Recover (ap42; payload `wipe` since ap43) runs `firstboot -e -f` on the
 T30: overlay and config backup erased, U-Boot env kept, reboot; the camera
 comes back with defaults and the setup portal (about 30 s, detached from
 the channel). It is the way back when the overlay is broken and the shell

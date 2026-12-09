@@ -805,7 +805,7 @@ static void svc_cmd(char *l)
 		} else if (!strcmp(a[1], "recover") && n == 3 && !strcmp(a[2], "wipe")) {
 			/* t30 recover wipe: the T30 resets its overlay (no shell needed) */
 			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
-			bridge_t30_dbg(BR_DBG_OP_RECOVER, NULL);
+			bridge_t30_dbg(BR_DBG_OP_RECOVER, "wipe");
 			OS_MutexUnlock(&core_lock);
 			printf("OK sent\n");
 		} else if (!strcmp(a[1], "abort")) {

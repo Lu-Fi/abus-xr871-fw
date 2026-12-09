@@ -3,6 +3,14 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap43 (2026-12-09)
+- `t30 recover wipe` sends the word `wipe` as payload of debug request 6.
+  xr871d with thingino PR #2418 wipes only on exactly that payload, so a
+  damaged UART frame cannot erase the camera; it ignores ap42's empty
+  recover request.
+- Host test: tests/t30_dbg.c checks the payload.
+- Not on a camera yet (camera 3 is out for repair).
+
 ## ap42 (2026-12-08)
 - Service console `t30 recover wipe`: debug request 6 (recover). xr871d 0.10
   resets the T30 overlay (`firstboot -e -f`) and reboots, without the
