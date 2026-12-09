@@ -7,11 +7,17 @@
 
 static uint32_t ms = 1000;
 static uint8_t sent[64][16];
-static int nsent;
+static int nsent, sent_len[64];
 static char out[512];
 static uint16_t lastp;
 
-static void w(const uint8_t *b, int l) { if (nsent < 64) memcpy(sent[nsent++], b, l < 16 ? l : 16); }
+static void w(const uint8_t *b, int l)
+{
+	if (nsent < 64) {
+		sent_len[nsent] = l;
+		memcpy(sent[nsent++], b, l < 16 ? l : 16);
+	}
+}
 static int mcu(uint8_t c, uint8_t v) { (void)c; (void)v; return 0; }
 static void pw(int on) { (void)on; }
 static uint32_t mil(void) { return ms; }
@@ -81,6 +87,12 @@ int main(void)
 	bridge_t30_rx(f, n);
 	expect("output chunks reach the hook in order", !strcmp(out, "12.3 4.5\nexit 0"));
 	expect("last chunk flagged", lastp & BR_DBG_LAST);
+
+	nsent = 0;
+	bridge_t30_dbg(BR_DBG_OP_RECOVER, "wipe");
+	expect("recover request carries the word wipe",
+	       sent_cmd(XR_DBG, BR_DBG_OP_RECOVER) && sent_len[0] == 16 &&
+	       !memcmp(sent[0] + 12, "wipe", 4));
 
 	bridge_t30_dbg_boot(0);
 	nsent = 0;

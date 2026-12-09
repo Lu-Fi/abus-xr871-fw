@@ -716,7 +716,7 @@ static void svc_cmd(char *l)
 	if (!strcmp(a[0], "help")) {
 		printf("peek A [N] | poke A V | efuse | efusehw W | fcrc OFF LEN | "
 		       "fread OFF LEN | ferase OFF LEN | fwrite OFF HEX | spi | crash | nowdg | boot | reboot\n"
-		       "t30 status|reset|auto 0/1 | t30 rail MS | t30 sh CMD | t30 kmsg 0|1|all | t30 bootlog 0|1|all | t30 abort\n");
+		       "t30 status|reset|auto 0/1 | t30 rail MS | t30 sh CMD | t30 kmsg 0|1|all | t30 bootlog 0|1|all | t30 abort | t30 recover wipe\n");
 		printf("i2c scan P | i2c r P ADDR REG [N] | i2c w P ADDR REG VAL | "
 		       "gpio a|b PIN [0|1|in] | mcu CMD VAL | bat | txdrop S\n");
 		printf("OK\n");
@@ -802,6 +802,12 @@ static void svc_cmd(char *l)
 			bridge_t30_dbg_boot(op);
 			OS_MutexUnlock(&core_lock);
 			printf("OK\n");
+		} else if (!strcmp(a[1], "recover") && n == 3 && !strcmp(a[2], "wipe")) {
+			/* t30 recover wipe: the T30 resets its overlay (no shell needed) */
+			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
+			bridge_t30_dbg(BR_DBG_OP_RECOVER, "wipe");
+			OS_MutexUnlock(&core_lock);
+			printf("OK sent\n");
 		} else if (!strcmp(a[1], "abort")) {
 			OS_MutexLock(&core_lock, OS_WAIT_FOREVER);
 			bridge_t30_dbg(BR_DBG_OP_ABORT, NULL);
