@@ -182,6 +182,7 @@ struct bridge_hal {
 #define BR_RST_RESET 2		/* RAM kept, previous run was up: watchdog or reset pin */
 #define BR_RST_BOOTFAIL 3	/* RAM kept, previous run died during boot */
 #define BR_RST_REBOOT 4		/* our own reboot (console, firmware update) */
+#define BR_RST_TXSTUCK 5	/* reboot by the WLAN tx watchdog (no frame got out after rejoins) */
 #define BR_LED_BLUE 0x01
 #define XR_LOG 0xd4
 #define BR_FWD_LOG 0x01

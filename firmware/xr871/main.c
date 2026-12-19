@@ -403,6 +403,13 @@ void cr_mark_reboot(void)
 	CR->sum = cr_sum(CR);
 }
 
+/* reboot by the WLAN tx watchdog (wifi.c): own cause in the power log */
+void cr_mark_tx_reboot(void)
+{
+	CR->state = 4;
+	CR->sum = cr_sum(CR);
+}
+
 /* reset cause for the power log (after cr_boot) */
 static uint8_t cr_cause(void)
 {
@@ -410,6 +417,8 @@ static uint8_t cr_cause(void)
 		return BR_RST_POWER;
 	if (cr_last.state == 3)
 		return BR_RST_REBOOT;
+	if (cr_last.state == 4)
+		return BR_RST_TXSTUCK;
 	if (cr_last.state == 1)
 		return BR_RST_BOOTFAIL;
 	return BR_RST_RESET;

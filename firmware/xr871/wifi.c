@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "kernel/os/os.h"
+#include "driver/chip/hal_wdg.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/tcpip.h"
@@ -29,6 +30,7 @@
 static OS_Mutex_t *core_lock;
 static netif_input_fn sdk_input;
 static uint32_t n_rx, n_tx, n_tx_err, n_rx_busy;
+static uint32_t n_tx_nobuf, n_tx_down;	/* tx_err by cause; frames dropped while link down */
 
 /* ---- WiFi role worker (portal support) ---------------------------------
  * Mode switches (they reload the net core firmware: net.bin <-> net_ap.bin)
@@ -50,9 +52,19 @@ static volatile int8_t link_dbm;
 /* tx watchdog: the SDK can keep a link "connected" that takes no frame
  * (2026-12-06: AP side replaced, every linkoutput failed for 37 min, no
  * disconnect event). No good frame for TX_STUCK_MS while connected ->
- * rejoin, at most every TX_REJOIN_MS. */
+ * rejoin, at most every TX_REJOIN_MS.
+ * The SDK linkoutput returns ERR_OK even when the net core refuses a
+ * frame, so a failure here is ERR_MEM: no lwIP buffer for the copy. The
+ * net core keeps the frames it never sent after an AP outage, the heap
+ * stays full and a rejoin does not give it back (2026-12-19: AP restart,
+ * rejoin every 60 s for 20 min without one data frame). After
+ * TX_REBOOT_REJOINS rejoins without a good frame the XR871 reboots, which
+ * frees it (as the console reboot did on 2026-12-06). */
 #define TX_STUCK_MS	30000
 #define TX_REJOIN_MS	60000
+#define TX_REBOOT_REJOINS 2
+static uint32_t n_rejoin_bad;	/* rejoins since the last good frame */
+void cr_mark_tx_reboot(void);	/* main.c */
 static volatile uint32_t tx_fail_since;	/* ms of the first failure, 0 = ok */
 static uint32_t n_rejoin;
 static volatile uint32_t tx_drop_until;	/* test: "txdrop S" in the console */
@@ -209,11 +221,21 @@ static void tx_check(void)
 	if (!si || !si->wlan_sta_param.ssid_len || wlan_sta_state(&st) != 0 ||
 	    st != WLAN_STA_STATE_CONNECTED)
 		return;	/* not connected: the SDK reconnects on its own */
+	if (n_rejoin_bad >= TX_REBOOT_REJOINS) {
+		printf("wifi: no frame sent for %lu s after %lu rejoins (no buffer %lu), reboot\n",
+		       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin_bad,
+		       (unsigned long)n_tx_nobuf);
+		OS_MSleep(100);	/* let the line out */
+		cr_mark_tx_reboot();
+		HAL_WDG_Reboot();
+	}
 	last = now;
 	tx_fail_since = 0;
 	n_rejoin++;
-	printf("wifi: no frame sent for %lu s while connected, rejoin #%lu\n",
-	       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin);
+	n_rejoin_bad++;
+	printf("wifi: no frame sent for %lu s while connected, rejoin #%lu (no buffer %lu)\n",
+	       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin,
+	       (unsigned long)n_tx_nobuf);
 	join(si->wlan_sta_param.ssid, si->wlan_sta_param.ssid_len,
 	     si->wlan_sta_param.psk);
 }
@@ -267,8 +289,16 @@ void wifi_tx(const uint8_t *frame, int len)
 		tx_failed();	/* test: a "connected" link that sends nothing */
 		return;
 	}
+	/* Station link down (SDK: WLAN disconnected): the frame could only
+	 * queue in the net core, which may never give it back. Drop it, TCP
+	 * resends. AP mode (setup portal) is not checked. */
+	if (!is_ap && !netif_is_link_up(nif)) {
+		n_tx_down++;
+		return;
+	}
 	p = pbuf_alloc(PBUF_RAW, len, PBUF_RAM);
 	if (!p) {
+		n_tx_nobuf++;
 		tx_failed();
 		return;
 	}
@@ -276,7 +306,9 @@ void wifi_tx(const uint8_t *frame, int len)
 	if (nif->linkoutput(nif, p) == ERR_OK) {
 		n_tx++;
 		tx_fail_since = 0;
+		n_rejoin_bad = 0;
 	} else {
+		n_tx_nobuf++;
 		tx_failed();
 	}
 	pbuf_free(p);
@@ -460,6 +492,14 @@ uint32_t wifi_rx_busy(void)
 void wifi_txdrop(uint32_t sec)
 {
 	tx_drop_until = sec ? (now_ms() + sec * 1000) | 1 : 0;
+}
+
+/* tx_err split: no lwIP buffer / frames dropped while the link was down */
+void wifi_tx_causes(uint32_t *nobuf, uint32_t *down, uint32_t *rejoins)
+{
+	*nobuf = n_tx_nobuf;
+	*down = n_tx_down;
+	*rejoins = n_rejoin;
 }
 
 void wifi_stats(uint32_t *rx, uint32_t *tx, uint32_t *tx_err)
