@@ -402,8 +402,13 @@ void spis_diag(void)
 		extern uint32_t wifi_rx_busy(void);
 		extern uint32_t t30_rx_overruns(void);
 
-		printf("wifi: air->t30 %lu  t30->air %lu  tx_err %lu  rx_busy %lu  t30 rx_ovr %lu  rssi %d level %d ch %d\n",
+		extern void wifi_tx_causes(uint32_t *nobuf, uint32_t *down, uint32_t *rejoins);
+		uint32_t nobuf, down, rej;
+
+		wifi_tx_causes(&nobuf, &down, &rej);
+		printf("wifi: air->t30 %lu  t30->air %lu  tx_err %lu (no buffer %lu)  link-down drop %lu  rejoin %lu  rx_busy %lu  t30 rx_ovr %lu  rssi %d level %d ch %d\n",
 		       (unsigned long)wrx, (unsigned long)wtx, (unsigned long)werr,
+		       (unsigned long)nobuf, (unsigned long)down, (unsigned long)rej,
 		       (unsigned long)wifi_rx_busy(), (unsigned long)t30_rx_overruns(),
 		       rssi, level, chan);
 	}

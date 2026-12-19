@@ -3,6 +3,24 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap44 (2026-12-19)
+- WLAN tx stuck after an AP outage: on 2026-12-19 the AP of the new
+  camera restarted while the T30 slept. The XR871 joined again every 60 s
+  (the ap37 tx watchdog) but sent no data frame for 20 min (AP capture:
+  0 frames, no ARP reply, DHCP lease expired); 2026-12-06 on camera 3 was
+  the same, fixed only by an XR871 reboot. The SDK linkoutput returns
+  ERR_OK even when the net core refuses a frame, so the failures we count
+  are ERR_MEM: no lwIP buffer, the net core keeps the frames it never
+  sent, and a rejoin does not give them back.
+  - Frames to the air are dropped while the station link is down (SDK
+    link state), so they no longer queue in the net core during an outage.
+  - After 2 rejoins without one good frame the XR871 reboots (about
+    2.5 min after the stall); the power log boot record says
+    cause 5 (BR_RST_TXSTUCK).
+  - The 10 s diagnostics line shows tx_err by cause (no buffer), frames
+    dropped while the link was down and the rejoin count.
+- Not on a camera yet. Host tests 143/143 (wifi.c is SDK-only code).
+
 ## ap43 (2026-12-09)
 - `t30 recover wipe` sends the word `wipe` as payload of debug request 6.
   xr871d with thingino PR #2418 wipes only on exactly that payload, so a
