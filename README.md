@@ -32,7 +32,8 @@ the XR871.
   - WiFi credentials (cmd 0xc0, from the T30's `wpa_supplicant.conf`, never logged);
   - the ready-pin probe;
   - sleep requests.
-- **SPI data link**: SPI1 slave (PA19..22, mode 1, DMA, 1536-byte frames) plus a
+- **SPI data link**: SPI1 slave (PA19..22, mode 1, DMA, 1536-byte frames, or
+  256-byte short transfers ended at chip select since ap50) plus a
   ready line to the T30 (GPIO77). The T30 side (`xr871net`) turns it into a
   normal `wlan0` network interface. The XR871 is a pure layer-2 bridge (no
   IP stack use, no DHCP on the XR871). The WiFi MAC is the station MAC.
@@ -120,7 +121,7 @@ Recovery is always possible with the clip and the original dump.
 ## Tests (host, no camera needed)
 
 ```bash
-cd firmware && python3 -I tests/run_tests.py     # 143 checks, incl. the update over a 115200 link model
+cd firmware && python3 -I tests/run_tests.py     # 145 checks, incl. the update over a 115200 link model
 ```
 
 `firmware/host` builds the portable core against a hardware model (MCU,
@@ -129,12 +130,16 @@ are only covered by the SDK build.
 
 ## Status
 
-- Running on camera 3 as build `ap41` (2026-12-07), A/B OTA enabled
+- Running on camera 4 as build `ap50` (2026-12-19; camera 3 was retired after
+  a broken power connector), A/B OTA enabled
   (`xr871d -c fwupdate`, the previous build stays as fallback): WiFi STA, SPI
   bridge, standby with PIR / key / WLAN / timer wake, DHCP renewal and ping
   answers while the T30 sleeps, battery, LEDs, wake history (`xr871d -c wakes`),
   power log in flash that survives the low-battery cut (`xr871d -c powerlog`),
-  rejoin when a "connected" link sends nothing for 30 s (test: `txdrop S`).
+  rejoin when a "connected" link sends nothing for 30 s (test: `txdrop S`),
+  and a reboot when two rejoins do not help (ap44).
+  ap50 link speed (raw TCP, with the matching thingino xr871net): camera->PC
+  ~830 KB/s, PC->camera ~950-1020 KB/s.
   The power log also records the XR871 reset cause and every USB change.
   Boot text of the T30 on the link is logged (`t30 tx:`), and an opt-in debug
   channel runs T30 shell commands from the service console (`t30 sh`, see
