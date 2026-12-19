@@ -284,6 +284,7 @@ struct bridge_stats {
 	uint8_t lowbat_n;	/* low readings in a row; 0xff = shutdown sent */
 	uint8_t led_req;	/* BR_LED_* requested by the running T30 */
 	uint32_t pl_writes;	/* power log records written since boot */
+	uint32_t spi_resend;	/* SPIF_CAP_SHORT: armed frames the T30 clocked too short for */
 };
 
 void bridge_init(const struct bridge_hal *hal, uint32_t wake_source);
@@ -342,6 +343,7 @@ uint32_t bridge_poll_wait(uint32_t max_ms);
 /* SPI data path (frame format in spi_frame.h) */
 void bridge_spi_rx(const uint8_t *frame, int len);	/* frame the T30 clocked in */
 int bridge_spi_next(uint8_t *frame);	/* build the frame to arm next; 1 = carries data */
+void bridge_spi_set_caps(uint8_t caps);	/* SPIF_CAP_* the SPI port supports (info frame) */
 void bridge_wifi_rx(const uint8_t *eth, int len);	/* frame from WiFi for the T30 */
 const struct bridge_stats *bridge_stats(void);
 

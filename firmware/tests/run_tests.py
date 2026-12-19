@@ -730,6 +730,11 @@ def test_t30_text(w):
     unit_test(w, "t30_text", "t30 text", "boot text logged as t30 tx lines, frames intact")
 
 
+def test_spi_short(w):
+    """SPI frame CRC table and short transfers (tests/spi_short.c)"""
+    unit_test(w, "spi_short", "spi short", "CRC table, short transfers resend cut frames")
+
+
 def test_t30_dbg(w):
     """debug channel frames (tests/t30_dbg.c)"""
     unit_test(w, "t30_dbg", "t30 dbg", "debug requests and output frames")
@@ -757,6 +762,7 @@ def main():
     test_powerlog(w)
     test_t30_text(w)
     test_t30_dbg(w)
+    test_spi_short(w)
     test_stock(w)
     test_boot_usb(w)
     test_e2e(w)

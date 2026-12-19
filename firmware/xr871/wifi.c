@@ -65,6 +65,7 @@ static volatile int8_t link_dbm;
 #define TX_REBOOT_REJOINS 2
 static uint32_t n_rejoin_bad;	/* rejoins since the last good frame */
 void cr_mark_tx_reboot(void);	/* main.c */
+void xr_log(const char *fmt, ...);	/* main.c: console + T30 log */
 static volatile uint32_t tx_fail_since;	/* ms of the first failure, 0 = ok */
 static uint32_t n_rejoin;
 static volatile uint32_t tx_drop_until;	/* test: "txdrop S" in the console */
@@ -222,10 +223,10 @@ static void tx_check(void)
 	    st != WLAN_STA_STATE_CONNECTED)
 		return;	/* not connected: the SDK reconnects on its own */
 	if (n_rejoin_bad >= TX_REBOOT_REJOINS) {
-		printf("wifi: no frame sent for %lu s after %lu rejoins (no buffer %lu), reboot\n",
+		xr_log("wifi: no frame sent for %lu s after %lu rejoins (no buffer %lu), reboot\n",
 		       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin_bad,
 		       (unsigned long)n_tx_nobuf);
-		OS_MSleep(100);	/* let the line out */
+		OS_MSleep(300);	/* let the line out (console, and to the T30 if it is on) */
 		cr_mark_tx_reboot();
 		HAL_WDG_Reboot();
 	}
@@ -233,7 +234,7 @@ static void tx_check(void)
 	tx_fail_since = 0;
 	n_rejoin++;
 	n_rejoin_bad++;
-	printf("wifi: no frame sent for %lu s while connected, rejoin #%lu (no buffer %lu)\n",
+	xr_log("wifi: no frame sent for %lu s while connected, rejoin #%lu (no buffer %lu)\n",
 	       (unsigned long)((now - since) / 1000), (unsigned long)n_rejoin,
 	       (unsigned long)n_tx_nobuf);
 	join(si->wlan_sta_param.ssid, si->wlan_sta_param.ssid_len,
