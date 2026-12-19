@@ -3,6 +3,24 @@
 Builds are named `apNN` (`HAL_EXT_BUILD` in `firmware/xr871/hal_ext.h`).
 Details and hardware results: `docs/merge-2026-11-20.md`.
 
+## ap50 (2026-12-19)
+SPI link speed-up, measured on camera 4 (experiments ap45-ap49 on their own
+branches; table in ABUS work/cam4/xr871net-perf/RESULTS.md). Kept only what
+improves speed or ping:
+- Table CRC-16 for the SPI frames (was bitwise; same CRC, wire-compatible):
+  xr871net CPU 15-16 % -> 8-10 % with the matching T30 side.
+- Downlink queue 24 frames (was 8): a 4 MB download tail-dropped ~2 % of the
+  frames; download 683 -> ~900-1040 KB/s.
+- Short transfers (SPIF_CAP_SHORT): a transfer ends at chip select (SPI
+  STA.SSI), so the T30 may clock 256 bytes for idle polls and small
+  frames; a queued frame is popped only when the transfer carried it, a cut
+  one goes out again (stat `resend`). Ping min/avg 1-3 ms lower.
+- The wifi watchdog lines (rejoin, tx-stuck reboot) reach the T30 log.
+- Dropped after measuring: big 4096-byte transfers (10-15 % slower), a
+  higher SPI clock (the T30 SSI DMA path limits, not the clock), re-arming
+  before processing (XR871 stages are 60-100 us per transfer).
+- Host test tests/spi_short.c.
+
 ## ap44 (2026-12-19)
 - WLAN tx stuck after an AP outage: on 2026-12-19 the AP of the new
   camera restarted while the T30 slept. The XR871 joined again every 60 s

@@ -7,8 +7,12 @@
  *   (MOSI, MISO, CLK, CS0), CTRL.MODE = slave, TCTRL CPOL 0 / CPHA 1
  *   (SPI mode 1), full duplex, CS owned by the controller,
  *   DMA RX from RXD (0x300) / TX to TXD (0x200), FCTL |= TF_DRQ | RF_DRQ.
- * One transfer = SPIF_SIZE bytes. The TX frame is armed in DMA before the
- * ready line goes high; the T30 clocks the next frame only when it sees it.
+ * DMA is armed for SPIF_SIZE; a transfer ends at chip select (SPI STA.SSI,
+ * one per transfer on camera 4), so the T30 may also clock only
+ * SPIF_SHORT_SIZE bytes (spi_frame.h). A transfer shorter than the armed
+ * size resets the controller (its burst counter is left mid-way). The TX
+ * frame is armed in DMA before the ready line goes high; the T30 clocks the
+ * next frame only when it sees it.
  *
  * NOT verified on hardware. The ready pin is a hypothesis (PA15) until the
  * T30 side's probe (cmd 0xc4/0xc5) has confirmed or replaced it.
@@ -21,6 +25,7 @@
 #include "driver/chip/hal_dma.h"
 #include "driver/chip/hal_gpio.h"
 #include "driver/chip/hal_spi.h"
+#include "driver/chip/hal_nvic.h"
 #include "core/bridge_core.h"
 #include "core/spi_frame.h"
 #include "spi_slave.h"
@@ -142,6 +147,16 @@ static void dma_end_rx(void *arg)
 static void dma_end_tx(void *arg)
 {
 	(void)arg;
+}
+
+/* chip select released: the transfer is over (also when it was short) */
+static void spi1_irq(void)
+{
+	uint32_t st = SPIS->STA;
+
+	SPIS->STA = st & SPI_STA_SSI_MASK;	/* write 1 to clear */
+	if (st & SPI_STA_SSI_MASK)
+		OS_SemaphoreRelease(&rx_done);
 }
 
 static void fifo_reset(void)
@@ -277,6 +292,9 @@ static void ctrl_init(void)
 	HAL_MODIFY_REG(SPIS->TCTRL, SPI_TCTRL_SS_SEL_MASK, SPI_TCTRL_SS_SEL_SS0);
 	fifo_reset();
 	HAL_SET_BIT(SPIS->CTRL, SPI_CTRL_EN_MASK);
+	SPIS->STA = SPI_STA_SSI_MASK;
+	SPIS->IER = SPI_IER_SS_INT_EN_MASK;
+	HAL_NVIC_ConfigExtIRQ(SPI1_IRQn, spi1_irq, NVIC_PERIPH_PRIO_DEFAULT);
 }
 
 /* stock sequence (FUN_0001c02c): burst counters = frame length, TX+RX FIFO
@@ -309,34 +327,69 @@ static void disarm(void)
 	HAL_DMA_Stop(dma_tx);
 }
 
+/* bytes the T30 clocked in this transfer: let the RX FIFO drain into DMA,
+ * then read what DMA has left of the armed size */
+static int rx_received(void)
+{
+	uint32_t left, prev = 0xffffffffU;
+	int n = 2000;
+
+	while (((SPIS->FST & SPI_FST_RF_CNT_MASK) >> SPI_FST_RF_CNT_SHIFT) && --n)
+		;
+	for (n = 0; n < 50; n++) {	/* DMA may still move the last bytes */
+		left = HAL_DMA_GetByteCount(dma_rx);
+		if (left == prev)
+			break;
+		prev = left;
+	}
+	return SPIF_SIZE - (int)left;
+}
+
 static void spi_task(void *arg)
 {
 	(void)arg;
 	for (;;) {
 		uint32_t waited = 0, t0, t1, t2;
+		int got = 0;
 
 		t0 = cyc();
 		OS_MutexLock(core_lock, OS_WAIT_FOREVER);
 		bridge_spi_next(tx_buf);
 		OS_MutexUnlock(core_lock);
 		t1 = cyc();
+		while (OS_SemaphoreWait(&rx_done, 0) == OS_OK)
+			;	/* a late SSI / DMA end of the last transfer */
 		arm();
 		ready(1);
 		t2 = cyc();
 		cyc_next += t1 - t0;
 		cyc_arm += t2 - t1;
-		while (OS_SemaphoreWait(&rx_done, 500) != OS_OK) {
-			waited += 500;
-			/* nothing clocked: fine, keep the frame armed. Part of a
-			 * frame clocked and then nothing: the master gave up. */
-			if (waited >= ABORT_MS &&
-			    HAL_DMA_GetByteCount(dma_rx) != SPIF_SIZE &&
-			    HAL_DMA_GetByteCount(dma_rx) != 0)
+		for (;;) {
+			if (OS_SemaphoreWait(&rx_done, 500) != OS_OK) {
+				waited += 500;
+				/* nothing clocked: fine, keep the frame armed. Part
+				 * of a frame clocked and then no chip-select end:
+				 * give up. */
+				if (waited >= ABORT_MS &&
+				    HAL_DMA_GetByteCount(dma_rx) != SPIF_SIZE &&
+				    HAL_DMA_GetByteCount(dma_rx) != 0)
+					break;
+				continue;
+			}
+			/* the T30 clocks SPIF_SHORT_SIZE or SPIF_SIZE: an end with
+			 * fewer bytes is no end (glitch, or an event at CS
+			 * assert), keep waiting */
+			got = rx_received();
+			if (got >= SPIF_SHORT_SIZE)
 				break;
 		}
 		ready(0);
 		disarm();
-		if (waited >= ABORT_MS) {
+		if (waited >= ABORT_MS)
+			got = 0;
+		if (got < SPIF_SIZE)
+			ctrl_init();	/* burst counter left mid-way */
+		if (got < SPIF_HDR) {
 			n_abort++;
 			continue;
 		}
@@ -344,7 +397,7 @@ static void spi_task(void *arg)
 		t0 = cyc();
 		cyc_wait += t0 - t2;
 		OS_MutexLock(core_lock, OS_WAIT_FOREVER);
-		bridge_spi_rx(rx_buf, SPIF_SIZE);
+		bridge_spi_rx(rx_buf, got);
 		OS_MutexUnlock(core_lock);
 		cyc_rx += cyc() - t0;
 		cyc_n++;
@@ -362,6 +415,7 @@ int spis_start(OS_Mutex_t *lock)
 	if (dma_init() < 0)
 		return -1;
 	ctrl_init();
+	bridge_spi_set_caps(SPIF_CAP_SHORT);
 	return OS_ThreadCreate(&spi_thread, "spis", spi_task, NULL,
 			       OS_THREAD_PRIO_APP, 2 * 1024) == OS_OK ? 0 : -1;
 }

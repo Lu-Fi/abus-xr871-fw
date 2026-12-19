@@ -155,6 +155,26 @@ static void h_log(const char *fmt, ...)
 	OS_MutexUnlock(&log_lock);
 }
 
+/* the same for wifi.c / spi_slave.c: console + forwarded to the T30 */
+void xr_log(const char *fmt, ...)
+{
+	static char b[200];
+	va_list ap;
+	int n;
+
+	OS_MutexLock(&log_lock, OS_WAIT_FOREVER);
+	va_start(ap, fmt);
+	n = vsnprintf(b, sizeof(b), fmt, ap);
+	va_end(ap);
+	if (n >= (int)sizeof(b))
+		n = sizeof(b) - 1;
+	if (n > 0) {
+		printf("[%7lu] %s", (unsigned long)h_millis(), b);
+		bridge_log_capture(b, n);
+	}
+	OS_MutexUnlock(&log_lock);
+}
+
 /* debug channel output from the T30 (xr871d 0xde): straight to the console
  * (not into the log queue, which is forwarded back to the T30) */
 static void h_dbg_out(const uint8_t *p, int len, uint16_t param)

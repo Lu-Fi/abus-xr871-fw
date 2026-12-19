@@ -1218,10 +1218,10 @@ void bridge_poll(void)
 	       (unsigned long)S.t30_hello, (unsigned long)S.t30_bad, S.t30_marker_seen,
 	       (unsigned long)S.mcu_rx, (unsigned long)S.mcu_tx,
 	       (unsigned long)S.mcu_tx_err, (unsigned long)S.mcu_hb, S.mcu_version);
-	H->log("status: spi frames %lu bad %lu eth up %lu down %lu wifi-drop %lu\n",
+	H->log("status: spi frames %lu bad %lu eth up %lu down %lu wifi-drop %lu resend %lu\n",
 	       (unsigned long)S.spi_frames, (unsigned long)S.spi_bad,
 	       (unsigned long)S.spi_eth_up, (unsigned long)S.spi_eth_down,
-	       (unsigned long)S.wifi_drop);
+	       (unsigned long)S.wifi_drop, (unsigned long)S.spi_resend);
 	if (st == ST_ON && S.t30_hb && now - S.t30_last_hb_ms > 6000)
 		H->log("WARN: no T30 heartbeat for %lu ms (stock would power-cycle; we don't)\n",
 		       (unsigned long)(now - S.t30_last_hb_ms));
@@ -1229,15 +1229,33 @@ void bridge_poll(void)
 
 /* ---- SPI data path ---------------------------------------------------- */
 
-#define WQ_LEN 8
+#define WQ_LEN 24	/* 8 tail-dropped ~2 % of a download (cam4 2026-12-19) */
 static uint8_t wq[WQ_LEN][SPIF_MAX_PAYLOAD];
 static uint16_t wq_len[WQ_LEN];
 static unsigned wq_head, wq_count;
 static uint16_t spi_seq;
 
+/* SPIF_CAP_SHORT: queued frames in the armed transfer, popped only when the
+ * T30 clocked enough bytes to carry them (else they go out again) */
+static int infl_k, infl_bytes;
+static uint8_t spi_caps;	/* SPIF_CAP_* of this port, see bridge_spi_set_caps */
+
 static void wq_clear(void)
 {
 	wq_head = wq_count = 0;
+	infl_k = 0;
+}
+
+static void wq_pop(int k)
+{
+	wq_head = (wq_head + k) % WQ_LEN;
+	wq_count -= k;
+	S.spi_eth_down += k;
+}
+
+void bridge_spi_set_caps(uint8_t caps)
+{
+	spi_caps = caps;
 }
 
 /* Wake-on-LAN magic packet: 6 x 0xff followed by 16 x the target MAC,
@@ -1819,6 +1837,13 @@ void bridge_spi_rx(const uint8_t *frame, int len)
 	int n = spif_parse(frame, len, &type, &flags);
 
 	S.spi_frames++;
+	if (infl_k) {	/* did the frame we armed fit into what the T30 clocked? */
+		if (len >= infl_bytes)
+			wq_pop(infl_k);
+		else
+			S.spi_resend++;
+		infl_k = 0;
+	}
 	if (n < 0) {
 		S.spi_bad++;
 		return;
@@ -1846,15 +1871,21 @@ void bridge_spi_rx(const uint8_t *frame, int len)
 
 int bridge_spi_next(uint8_t *frame)
 {
+	if (infl_k) {	/* no rx in between (not the SPI port's order): count as sent */
+		wq_pop(infl_k);
+		infl_k = 0;
+	}
 	if (!wq_count) {
-		uint8_t info[SPIF_INFO_LEN];
+		uint8_t info[SPIF_INFO_LEN + 1];
 		int8_t rssi = 0;
 
 		if (H->wifi_status) {
 			memset(info, 0, sizeof(info));
 			info[6] = H->wifi_status(info, &rssi) ? 1 : 0;
 			info[7] = (uint8_t)rssi;
-			spif_build(frame, SPIF_IDLE, 0, spi_seq++, info, sizeof(info));
+			info[SPIF_INFO_CAPS] = spi_caps;
+			spif_build(frame, SPIF_IDLE, 0, spi_seq++, info,
+				   spi_caps ? (int)sizeof(info) : SPIF_INFO_LEN);
 		} else {
 			spif_build(frame, SPIF_IDLE, 0, spi_seq++, NULL, 0);
 		}
@@ -1862,9 +1893,12 @@ int bridge_spi_next(uint8_t *frame)
 	}
 	spif_build(frame, SPIF_ETH, wq_count > 1 ? SPIF_F_MORE : 0, spi_seq++,
 		   wq[wq_head], wq_len[wq_head]);
-	wq_head = (wq_head + 1) % WQ_LEN;
-	wq_count--;
-	S.spi_eth_down++;
+	if (spi_caps & SPIF_CAP_SHORT) {
+		infl_k = 1;
+		infl_bytes = SPIF_HDR + wq_len[wq_head];
+	} else {
+		wq_pop(1);
+	}
 	return 1;
 }
 
